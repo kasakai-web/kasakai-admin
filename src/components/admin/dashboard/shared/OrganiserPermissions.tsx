@@ -22,8 +22,14 @@ export const LEVELS: Level[] = ["new", "trusted", "partner"];
 export const LEVEL_LABEL: Record<Level, string> = { new: "New", trusted: "Trusted", partner: "Partner" };
 export const LEVEL_BADGE: Record<Level, string> = { new: BADGE_AMBER, trusted: BADGE_BLUE, partner: BADGE_GREEN };
 
-type Feature = { key: string; group: string; label: string; capUnit?: string };
-type Entry = { on: boolean; cap: number | null; source?: "level" | "custom" | "killSwitch" };
+type Feature = { key: string; group: string; label: string; capUnit?: string; window?: boolean; periods?: string[] };
+type Entry = {
+  on: boolean; cap: number | null; source?: "level" | "custom" | "killSwitch";
+  /** Create games: max windowCap games in any windowDays days (both or neither). */
+  windowCap?: number | null; windowDays?: number | null;
+  /** SOS: the cap is per day (missing) or per Mon–Sun week. */
+  period?: "day" | "week";
+};
 type Table = Record<string, Entry>;
 type Config = { features: Feature[]; levels: Record<Level, Table>; killSwitches: Record<string, boolean> };
 type OrgPerms = {
@@ -71,6 +77,29 @@ function ToggleRow({ f, value, onChange, badge, disabled, onReset }: {
             value={value.cap ?? ""} placeholder="none"
             onChange={(e) => onChange({ ...value, cap: e.target.value === "" ? null : Number(e.target.value) })} />
           <span>{f.capUnit}</span>
+          {f.periods && (
+            <>
+              per
+              <select className={FILTER_SELECT} disabled={disabled || !value.on} value={value.period ?? "day"}
+                onChange={(e) => onChange({ ...value, period: e.target.value as "day" | "week" })}>
+                <option value="day">day</option>
+                <option value="week">week (Mon–Sun)</option>
+              </select>
+            </>
+          )}
+        </label>
+      )}
+      {f.window && (
+        <label className="flex items-center gap-[6px] text-[12px] text-muted" title="Leave both blank for no limit">
+          and max
+          <input className={`${FILTER_SELECT} w-[64px]`} type="number" min={0} disabled={disabled || !value.on}
+            value={value.windowCap ?? ""} placeholder="none"
+            onChange={(e) => onChange({ ...value, windowCap: e.target.value === "" ? null : Number(e.target.value) })} />
+          games in any
+          <input className={`${FILTER_SELECT} w-[64px]`} type="number" min={1} disabled={disabled || !value.on}
+            value={value.windowDays ?? ""} placeholder="–"
+            onChange={(e) => onChange({ ...value, windowDays: e.target.value === "" ? null : Number(e.target.value) })} />
+          days
         </label>
       )}
       {badge}
@@ -202,7 +231,7 @@ export function OrganiserPermissionsModal({ organiser, candidates, onClose, onCh
                   const v = shown(f.key);
                   return (
                     <ToggleRow key={f.key} f={f} value={v} disabled={!isSuper || v.source === "killSwitch"}
-                      onChange={(nv) => setEdits((e) => ({ ...e, [f.key]: { on: nv.on, cap: nv.cap } }))}
+                      onChange={(nv) => setEdits((e) => ({ ...e, [f.key]: nv }))}
                       onReset={v.source === "custom" ? () => setEdits((e) => ({ ...e, [f.key]: null })) : undefined}
                       badge={v.source === "custom" ? <span className={`${BADGE} ${BADGE_AMBER}`}>custom</span>
                         : v.source === "killSwitch" ? <span className={`${BADGE} ${BADGE_RED}`}>off for everyone</span> : null} />
@@ -354,7 +383,7 @@ export function LevelsModal({ onClose }: { onClose: () => void }) {
             <div className="mb-2 text-[12px] text-muted">Applies to everyone on {LEVEL_LABEL[tab]}, except toggles set custom on an organiser.</div>
             {cfg.features.map((f) => (
               <ToggleRow key={f.key} f={f} value={levels[tab][f.key]} disabled={!isSuper}
-                onChange={(v) => setLevels({ ...levels, [tab]: { ...levels[tab], [f.key]: { on: v.on, cap: v.cap } } })} />
+                onChange={(v) => setLevels({ ...levels, [tab]: { ...levels[tab], [f.key]: v } })} />
             ))}
           </>
         )}
