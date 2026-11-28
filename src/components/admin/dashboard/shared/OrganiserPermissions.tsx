@@ -90,7 +90,7 @@ function ToggleRow({ f, value, onChange, badge, disabled, onReset }: {
         </label>
       )}
       {f.window && (
-        <label className="flex items-center gap-[6px] text-[12px] text-muted" title="Leave both blank for no limit">
+        <label className="flex items-center gap-[6px] text-[12px] text-muted" title="Whole calendar days in IST (a day starts at midnight). Leave both blank for no limit.">
           and max
           <input className={`${FILTER_SELECT} w-[64px]`} type="number" min={0} disabled={disabled || !value.on}
             value={value.windowCap ?? ""} placeholder="none"
