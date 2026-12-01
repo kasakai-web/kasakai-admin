@@ -278,8 +278,10 @@ export function CampaignEditor({
               <div className={CARD}>
                 <label className={FIELD_LABEL}>What it takes off the entry price</label>
                 <div className="flex flex-wrap gap-2">
-                  <Choice on={!isPercent} onClick={() => setBenefit({ mode: "flat" })} title="Flat amount" sub="₹50 off" />
-                  <Choice on={isPercent} onClick={() => setBenefit({ mode: "percent" })} title="Percentage" sub="10% off, up to ₹50" />
+                  <Choice on={!isPercent} onClick={() => setBenefit({ mode: "flat" })} title="Flat amount"
+                    sub={!isPercent && draft.benefit.flatPaise ? `₹${toRs(draft.benefit.flatPaise)} off` : "₹50 off"} />
+                  <Choice on={isPercent} onClick={() => setBenefit({ mode: "percent" })} title="Percentage"
+                    sub={isPercent && draft.benefit.percent ? `${draft.benefit.percent}% off${draft.benefit.capPaise ? `, up to ₹${toRs(draft.benefit.capPaise)}` : ""}` : "10% off, up to ₹50"} />
                 </div>
                 <div className="mt-4 flex flex-wrap items-end gap-3">
                   {!isPercent ? (
