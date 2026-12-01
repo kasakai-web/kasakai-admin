@@ -14,7 +14,7 @@ import { useState } from "react";
 import { useAdminFetch } from "../shared/useAdminFetch";
 import {
   adminFetch, rupees, shortDate, shortDateTime, BTN, BTN_PRIMARY, BTN_DANGER, CARD, ERROR_BOX, WARN_BOX,
-  Campaign, CampaignDetail as Detail, STATE_TONE, TYPE_LABEL, usesLabel,
+  Campaign, CampaignDetail as Detail, STATE_TONE, TERMINATE_HINT, TYPE_LABEL, usesLabel,
 } from "./shared";
 import { RedemptionsTable } from "./RedemptionsTable";
 
@@ -25,6 +25,7 @@ const ACTION_LABEL: Record<string, string> = {
   paused: "Paused",
   archived: "Archived",
   unarchived: "Restored (paused)",
+  terminated: "Terminated",
 };
 
 export function CampaignDetail({
@@ -59,6 +60,7 @@ export function CampaignDetail({
   const setStatus = async (status: Campaign["status"]) => {
     if (!c) return;
     if (status === "archived" && !window.confirm(`Archive "${c.title}"? It stops applying immediately. Bookings already made keep their price.`)) return;
+    if (status === "terminated" && !window.confirm(`Terminate "${c.title}"? It stops working immediately${c.code ? ` and the code ${c.code} becomes free for a new coupon` : ""}. Bookings already made keep their price. This cannot be undone.`)) return;
     setBusy(true);
     const res = await adminFetch<Campaign>(`/admin/discounts/${c._id}/status`, {
       method: "POST",
@@ -107,6 +109,13 @@ export function CampaignDetail({
               </div>
             )}
 
+            {c.status === "terminated" && (
+              <div className={WARN_BOX}>
+                <b>Terminated</b>{c.terminatedAt ? ` ${shortDateTime(c.terminatedAt)}` : ""} — this coupon no longer works and cannot be restored.
+                {c.terminatedCode ? ` Its code ${c.terminatedCode} is free to use on a new coupon.` : ""}
+              </div>
+            )}
+
             {/* ── The code, readable any time ── */}
             {c.trigger === "code" && c.code && (
               <div className={`${CARD} flex flex-wrap items-center justify-between gap-3`}>
@@ -126,7 +135,7 @@ export function CampaignDetail({
 
             {canManage && (
               <div className="flex flex-wrap gap-2">
-                {c.status !== "archived" && <button type="button" className={BTN} onClick={() => onEdit(c)}>Edit</button>}
+                {c.status !== "archived" && c.status !== "terminated" && <button type="button" className={BTN} onClick={() => onEdit(c)}>Edit</button>}
                 {(c.status === "draft" || c.status === "paused") && (
                   <button type="button" className={`${BTN} ${BTN_PRIMARY}`} disabled={busy} onClick={() => setStatus("live")}>
                     {c.status === "draft" ? "Publish" : "Resume"}
@@ -135,11 +144,15 @@ export function CampaignDetail({
                 {c.status === "live" && (
                   <button type="button" className={BTN} disabled={busy} onClick={() => setStatus("paused")}>Pause</button>
                 )}
-                {c.status !== "archived" && (
+                {c.status !== "archived" && c.status !== "terminated" && (
                   <button type="button" className={`${BTN} ${BTN_DANGER}`} disabled={busy} onClick={() => setStatus("archived")}>Archive</button>
                 )}
                 {c.status === "archived" && (
                   <button type="button" className={BTN} disabled={busy} onClick={() => setStatus("paused")}>Restore (paused)</button>
+                )}
+                {c.status !== "terminated" && (
+                  <button type="button" className={`${BTN} ${BTN_DANGER}`} disabled={busy} title={TERMINATE_HINT}
+                    onClick={() => setStatus("terminated")}>Terminate</button>
                 )}
               </div>
             )}

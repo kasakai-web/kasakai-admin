@@ -10,7 +10,7 @@ import {
 import { useAdminFetch } from "../shared/useAdminFetch";
 import { usePagination } from "../shared/usePagination";
 import { Pagination } from "../shared/Pagination";
-import { formatDate, formatStatusLabel, starRating, starValue } from "../shared/format";
+import { formatDate, formatDateTime, formatStatusLabel, starRating, starValue } from "../shared/format";
 import { Head } from "../shared/components";
 
 // Feedback
@@ -319,7 +319,7 @@ export function Feedback() {
                     </td>
                     <td>
                       {f.game?.title || "—"}
-                      <div className="text-[11px] text-muted">{f.game?.format || ""}</div>
+                      <div className="text-[11px] text-muted">{[f.game?.format, f.game?.scheduledAt && formatDateTime(f.game.scheduledAt)].filter(Boolean).join(" · ")}</div>
                     </td>
                     <td>
                       <div>{f.game?.organiser?.name || "—"}</div>
