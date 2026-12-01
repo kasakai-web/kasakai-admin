@@ -18,8 +18,8 @@ export {
 export type CampaignType = "general" | "first_game";
 export type Trigger = "auto" | "code";
 export type CodeMode = "shared" | "unique";
-export type StoredStatus = "draft" | "live" | "paused" | "archived";
-export type DisplayState = "draft" | "scheduled" | "active" | "paused" | "exhausted" | "expired" | "archived";
+export type StoredStatus = "draft" | "live" | "paused" | "archived" | "terminated";
+export type DisplayState = "draft" | "scheduled" | "active" | "paused" | "exhausted" | "expired" | "archived" | "terminated";
 
 export type Scope = {
   metros?: string[];
@@ -60,6 +60,9 @@ export type Campaign = {
   version: number;
   publishedAt?: string | null;
   archivedAt?: string | null;
+  /** Set on terminate: `code` is cleared to free it, the old code is kept here. */
+  terminatedAt?: string | null;
+  terminatedCode?: string | null;
   createdAt?: string;
   usage?: { uses: number; spentPaise: number };
   state?: DisplayState;
@@ -180,7 +183,13 @@ export const STATE_TONE: Record<DisplayState, string> = {
   exhausted: "border-[rgba(251,146,60,0.35)] text-[#fb923c]",
   expired:   "border-border-2 text-muted",
   archived:  "border-[rgba(239,68,68,0.3)] text-danger",
+  terminated: "border-[rgba(239,68,68,0.5)] text-danger line-through",
 };
+
+/** Native hover text on every Terminate button. */
+export const TERMINATE_HINT =
+  "Ends this coupon for good. It stops working at once and its code is freed, so you can create a new coupon with the same code. " +
+  "It stays in the list with all its details, uses and history. Bookings already made keep their price. This cannot be undone.";
 
 export const TYPE_LABEL: Record<CampaignType, string> = {
   general:    "General",

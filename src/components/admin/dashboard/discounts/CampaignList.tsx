@@ -35,6 +35,7 @@ const STATES: { key: "" | DisplayState; label: string }[] = [
   { key: "exhausted", label: "Exhausted" },
   { key: "expired", label: "Expired" },
   { key: "archived", label: "Archived" },
+  { key: "terminated", label: "Terminated" },
 ];
 
 function scopeText(c: Campaign): string {
@@ -159,7 +160,7 @@ export function CampaignList({
                   </td>
                   <td>{TYPE_LABEL[c.type]}</td>
                   <td className="font-mono text-[11.5px]">
-                    {c.trigger === "auto" ? "auto" : c.code || "—"}
+                    {c.trigger === "auto" ? "auto" : c.code || (c.terminatedCode ? <s title="Terminated — this code is free to reuse">{c.terminatedCode}</s> : "—")}
                     {c.trigger === "code" && c.codeMode === "unique" && <span className="ml-1 text-[10px] text-muted">unique</span>}
                   </td>
                   <td className="max-w-[180px] truncate text-[11.5px]" title={scopeText(c)}>{scopeText(c)}</td>
