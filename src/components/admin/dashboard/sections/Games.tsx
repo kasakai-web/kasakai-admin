@@ -14,6 +14,7 @@ import { Pagination } from "../shared/Pagination";
 import { formatCurrency, formatDateTime, formatStatusLabel, badgeClassForStatus } from "../shared/format";
 import { Head } from "../shared/components";
 import { PlayerInvitePanel } from "../PlayerInvitePanel";
+import { FeedRecommendationsPanel } from "../FeedRecommendationsPanel";
 import { SosAutoPanel } from "../SosAutoPanel";
 import { SeatPricingPanel } from "../SeatPricingPanel";
 import { TestToolsPanel } from "../TestToolsPanel";
@@ -102,6 +103,7 @@ export function Games() {
       {/* Test server only — renders nothing on production (Test_Speedups_Plan.md). */}
       <TestToolsPanel />
       <PlayerInvitePanel />
+      <FeedRecommendationsPanel />
       <SosAutoPanel />
       <SeatPricingPanel />
       <div className={TOOLBAR}>
