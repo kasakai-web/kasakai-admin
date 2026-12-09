@@ -32,7 +32,13 @@ type Turf = {
   // travel region players browse by — "Delhi NCR", not "Gurgaon". Read-only here:
   // the API recomputes it on every write and ignores it if sent.
   metro?: string | null; citySlug?: string | null;
+  // Public SEO page content (/venue/<slug> on the player site).
+  localitySlug?: string | null; description?: string; openingHours?: string;
+  nearestTransit?: string; pitchDimensions?: string; hostNote?: string;
 };
+
+type LocalityOption = { slug: string; name: string; city: string };
+const DESCRIPTION_MAX = 300;
 
 // What a typed city string resolves to. `derived: true` means the registry has
 // no entry for it, so it will end up as a city of its own in the player's picker.
@@ -58,6 +64,7 @@ const EMPTY_TURF_FORM = {
   hasFloodlights: true, hasChangingRooms: false, hasParking: false, hasRefreshments: false,
   contactPhone: "", contactName: "", googleMapsUrl: "", parkingNotes: "",
   photos: [] as string[],
+  localitySlug: "", description: "", openingHours: "", nearestTransit: "", pitchDimensions: "", hostNote: "",
   "address.line1": "", "address.line2": "", "address.area": "",
   "address.city": "", "address.state": "", "address.pincode": "",
 };
@@ -212,6 +219,9 @@ function TurfModal({ initial, onClose, onSaved }: { initial?: Turf | null; onClo
           contactPhone: initial.contactPhone ?? "", contactName: initial.contactName ?? "",
           googleMapsUrl: initial.googleMapsUrl ?? "", parkingNotes: initial.parkingNotes ?? "",
           photos: initial.photos ?? [],
+          localitySlug: initial.localitySlug ?? "", description: initial.description ?? "",
+          openingHours: initial.openingHours ?? "", nearestTransit: initial.nearestTransit ?? "",
+          pitchDimensions: initial.pitchDimensions ?? "", hostNote: initial.hostNote ?? "",
           "address.line1": initial.address.line1, "address.line2": initial.address.line2 ?? "",
           "address.area": initial.address.area, "address.city": initial.address.city,
           "address.state": initial.address.state, "address.pincode": initial.address.pincode,
@@ -233,6 +243,7 @@ function TurfModal({ initial, onClose, onSaved }: { initial?: Turf | null; onClo
   // "Delhi NCR"), and a mistake is invisible until an organiser wonders why
   // nobody is joining — so the consequence is shown live, before saving.
   const [cityOptions, setCityOptions] = useState<MetroGroup[]>([]);
+  const [localityOptions, setLocalityOptions] = useState<LocalityOption[]>([]);
   // Tagged with the city it describes, so the preview is derived rather than
   // cleared from inside the effect — an emptied or edited field stops showing
   // the previous city's answer in the same render, with no extra setState.
@@ -246,7 +257,10 @@ function TurfModal({ initial, onClose, onSaved }: { initial?: Turf | null; onClo
       try {
         const res  = await fetch(`${API_BASE}/turfs/city-options`, { headers: { Authorization: `Bearer ${getAdminToken()}` } });
         const data = await res.json();
-        if (!cancelled && data.success) setCityOptions(data.data.metros || []);
+        if (!cancelled && data.success) {
+          setCityOptions(data.data.metros || []);
+          setLocalityOptions(data.data.localities || []);
+        }
       } catch { /* the form still works; only the suggestions are missing */ }
     })();
     return () => { cancelled = true; };
@@ -302,6 +316,10 @@ function TurfModal({ initial, onClose, onSaved }: { initial?: Turf | null; onClo
       contactName: form.contactName || undefined, googleMapsUrl: form.googleMapsUrl.trim(),
       parkingNotes: form.parkingNotes || undefined,
       photos: form.photos,
+      // Sent even when empty, so clearing a field clears it on the venue page.
+      localitySlug: form.localitySlug, description: form.description.trim(),
+      openingHours: form.openingHours.trim(), nearestTransit: form.nearestTransit.trim(),
+      pitchDimensions: form.pitchDimensions.trim(), hostNote: form.hostNote.trim(),
       address: {
         line1: form["address.line1"], line2: form["address.line2"] || "",
         area: form["address.area"], city: form["address.city"],
@@ -418,6 +436,40 @@ function TurfModal({ initial, onClose, onSaved }: { initial?: Turf | null; onClo
               </label>
             ))}
           </div>
+          <div className="mt-[14px] text-[12px] font-semibold uppercase tracking-wide text-muted!">
+            Public venue page (kasakai.in/venue/…)
+          </div>
+          <div className={FORM_GRID}>
+            <label className={FORM_LABEL}>
+              Locality
+              <select className={FILTER_SELECT} value={form.localitySlug} onChange={(e) => set("localitySlug", e.target.value)}>
+                <option value="">None (no locality page)</option>
+                {localityOptions.map((l) => (
+                  <option key={l.slug} value={l.slug}>{l.name} · {l.city === "gurgaon" ? "Gurgaon" : "Mumbai"}</option>
+                ))}
+              </select>
+            </label>
+            <label className={FORM_LABEL}>Opening Hours<input className={inp} value={form.openingHours} maxLength={120} onChange={(e) => set("openingHours", e.target.value)} placeholder="6:00 AM – 11:30 PM daily" /></label>
+            <label className={FORM_LABEL}>Nearest Transit<input className={inp} value={form.nearestTransit} maxLength={160} onChange={(e) => set("nearestTransit", e.target.value)} placeholder="Sector 55–56 Rapid Metro (1.6 km)" /></label>
+            <label className={FORM_LABEL}>Pitch Size<input className={inp} value={form.pitchDimensions} maxLength={80} onChange={(e) => set("pitchDimensions", e.target.value)} placeholder="Optional" /></label>
+          </div>
+          <label className={`${FORM_LABEL} mt-[10px] block`}>
+            Description
+            <textarea
+              className={inp}
+              rows={3}
+              maxLength={DESCRIPTION_MAX}
+              value={form.description}
+              onChange={(e) => set("description", e.target.value)}
+              placeholder="1–2 sentences about the venue, shown on its public page"
+            />
+            <span className="mt-[4px] block text-right text-[11px] text-muted!">{form.description.length}/{DESCRIPTION_MAX}</span>
+          </label>
+          <label className={`${FORM_LABEL} block`}>
+            Host Note
+            <textarea className={inp} rows={2} maxLength={300} value={form.hostNote} onChange={(e) => set("hostNote", e.target.value)} placeholder="Optional — e.g. where to meet the host" />
+          </label>
+
           {error && <div className={FORM_ERROR}>{error}</div>}
           <div className={MODAL_ACTIONS}>
             <button className={ACTION_BTN} type="button" onClick={onClose} disabled={saving}>Cancel</button>
