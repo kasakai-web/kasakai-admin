@@ -312,8 +312,8 @@ export function Discord() {
 
             <div className="mt-5 grid grid-cols-3 gap-4 max-[900px]:grid-cols-1">
               <label>
-                <span className={FIELD_LABEL}>Post games up to (days ahead)</span>
-                <input className={FIELD} type="number" min={1} max={30} value={draft.postWindowDays}
+                <span className={FIELD_LABEL}>Post games up to (days ahead, max 7)</span>
+                <input className={FIELD} type="number" min={1} max={7} value={draft.postWindowDays}
                   onChange={(e) => setDraft({ ...draft, postWindowDays: Number(e.target.value) })} />
               </label>
               <label>
