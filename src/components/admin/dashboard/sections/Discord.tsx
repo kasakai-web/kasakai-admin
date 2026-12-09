@@ -31,6 +31,7 @@ type Mode = "off" | "dry_run" | "live";
 type Settings = {
   mode: Mode;
   postWindowDays: number;
+  followWindowDays: number;
   closeUndecidedAfterDays: number;
   mentionBacklogThreshold: number;
   coOrganiserPosts: boolean;
@@ -256,7 +257,7 @@ export function Discord() {
 
   if (loading) return <div className={LOADING_STATE}>Loading Discord…</div>;
 
-  const settingsDirty = !!overview && !!draft && (["postWindowDays", "closeUndecidedAfterDays", "mentionBacklogThreshold", "coOrganiserPosts"] as const)
+  const settingsDirty = !!overview && !!draft && (["postWindowDays", "followWindowDays", "closeUndecidedAfterDays", "mentionBacklogThreshold", "coOrganiserPosts"] as const)
     .some((k) => String(overview.settings[k]) !== String(draft[k]));
 
   return (
@@ -310,11 +311,16 @@ export function Discord() {
             </div>
             <div className="mt-2 text-[12px] text-muted">{MODES.find((m) => m.value === draft.mode)?.hint}</div>
 
-            <div className="mt-5 grid grid-cols-3 gap-4 max-[900px]:grid-cols-1">
+            <div className="mt-5 grid grid-cols-4 gap-4 max-[900px]:grid-cols-1">
               <label>
                 <span className={FIELD_LABEL}>Post games up to (days ahead, max 7)</span>
                 <input className={FIELD} type="number" min={1} max={7} value={draft.postWindowDays}
                   onChange={(e) => setDraft({ ...draft, postWindowDays: Number(e.target.value) })} />
+              </label>
+              <label>
+                <span className={FIELD_LABEL}>Organisers follow games up to (days ahead)</span>
+                <input className={FIELD} type="number" min={1} max={7} value={draft.followWindowDays}
+                  onChange={(e) => setDraft({ ...draft, followWindowDays: Number(e.target.value) })} />
               </label>
               <label>
                 <span className={FIELD_LABEL}>Close undecided games after (days)</span>
