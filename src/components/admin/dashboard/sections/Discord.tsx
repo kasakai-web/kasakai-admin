@@ -59,7 +59,7 @@ type OrgRow = {
   _id: string;
   name: string;
   username: string | null;
-  state: "connected" | "not_in_server" | "error" | "locked" | "not_connected" | "other_database";
+  state: "connected" | "not_in_server" | "error" | "locked" | "removed" | "not_connected" | "other_database";
   forumUrl: string | null;
   lastError: string | null;
   connectedAt: string | null;
@@ -94,6 +94,7 @@ const STATE_BADGE: Record<OrgRow["state"], [string, string]> = {
   not_in_server: [BADGE_AMBER, "Not in server"],
   error: [BADGE_RED, "Error"],
   locked: [BADGE_GRAY, "Disconnected"],
+  removed: [BADGE_GRAY, "Removed (suspended)"],
   not_connected: [BADGE_GRAY, "Not connected"],
   other_database: [BADGE_BLUE, "Linked in another DB"],
 };
@@ -442,7 +443,7 @@ export function Discord() {
                               {busy === `forum:${o._id}` ? "…" : "Recreate forum"}
                             </button>
                           )}
-                          {o.state !== "locked" && o.state !== "not_connected" && o.state !== "other_database" && (
+                          {o.state !== "locked" && o.state !== "removed" && o.state !== "not_connected" && o.state !== "other_database" && (
                             <button type="button" className={ACTION_BTN} disabled={busy !== null} onClick={() => orgAction(o._id, "unlink")}>
                               {busy === `unlink:${o._id}` ? "…" : "Unlink"}
                             </button>
