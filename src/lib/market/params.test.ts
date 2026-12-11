@@ -1,6 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { GAME_SORTS, gameFilter, groupFilter, parseGameQuery, VENUE_SORTS, parseGroupQuery, withParams } from "./params.ts";
+import {
+  GAME_SORTS, gameFilter, groupFilter, parseGameQuery, VENUE_SORTS, parseGroupQuery, parseRunQuery, runFilter, siteOf,
+  withParams,
+} from "./params.ts";
 
 test("an empty query is everything, soonest first, page 1", () => {
   const q = parseGameQuery({});
@@ -93,4 +96,44 @@ test("group queries whitelist their sorts", () => {
 test("links keep the current values and drop the changed or empty ones", () => {
   assert.equal(withParams({ city: "Pune", page: "3", q: "" }, { page: undefined, sort: "fill" }), "?city=Pune&sort=fill");
   assert.equal(withParams({}, {}), "");
+});
+
+test("a site narrows every query to that site's games, before any other filter", () => {
+  assert.deepEqual(gameFilter(parseGameQuery({ site: "hof" })), { $and: [{ source: "hof" }] });
+  assert.deepEqual(gameFilter(parseGameQuery({ site: "hof", city: "Delhi" })), {
+    $and: [{ source: "hof" }, { city: "Delhi" }],
+  });
+  const group = parseGroupQuery({ site: "sportssocial", city: "Pune" }, VENUE_SORTS, "upcoming");
+  assert.equal(group.site, "sportssocial");
+  assert.deepEqual(groupFilter(group), { $and: [{ source: "sportssocial" }, { city: "Pune" }] });
+});
+
+test("no site is every site", () => {
+  assert.equal(parseGameQuery({}).site, undefined);
+  assert.deepEqual(groupFilter({ city: "Pune" }), { $and: [{ city: "Pune" }] });
+  assert.deepEqual(runFilter({}), {});
+});
+
+test("any well-formed source key is a site, so a new one needs no code here", () => {
+  for (const site of ["hof", "sportssocial", "playo", "site_2", "a".repeat(32)]) assert.equal(siteOf({ site }), site, site);
+});
+
+test("a site that is not a source key is ignored, not matched", () => {
+  for (const site of ["HOF", "Sports Social", "1hof", "_hof", "hof:", "hof-x", "$ne", "{$gt:0}", "a".repeat(33), "a".repeat(80)]) {
+    assert.equal(siteOf({ site }), undefined, site);
+  }
+  assert.deepEqual(gameFilter(parseGameQuery({ "site[$ne]": "hof", site: ["$where", "hof"] })), {});
+});
+
+test("runs: one site's or all, a page at a time", () => {
+  const q = parseRunQuery({ site: "hof", page: "3" });
+  assert.deepEqual(q, { site: "hof", page: 3 });
+  assert.deepEqual(runFilter(q), { source: "hof" });
+  assert.equal(parseRunQuery({ page: "0" }).page, 1);
+  assert.equal(parseRunQuery({ page: "x" }).page, 1);
+});
+
+test("links to other pages keep the site and drop what is empty", () => {
+  assert.equal(withParams({}, { site: "hof", city: "Delhi", lifecycle: "upcoming" }), "?site=hof&city=Delhi&lifecycle=upcoming");
+  assert.equal(withParams({}, { site: undefined, venue: "hof:depot-18" }), "?venue=hof%3Adepot-18");
 });

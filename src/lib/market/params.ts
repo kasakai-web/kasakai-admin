@@ -13,7 +13,9 @@ export type SearchParams = Record<string, string | string[] | undefined>;
 
 export const PAGE_SIZE = 50;
 
-/** Sports Social's label, as the scraper keys it (`sourceData.urgency`; v1 `status`). */
+/** The site's own urgency label, as the scraper keys it (`sourceData.urgency`; v1
+    `status`). Every site's parser maps its wording onto these keys: Humans of Football
+    uses open / filling_fast / full, Sports Social all but open. */
 export const STATUSES = ["open", "filling_fast", "few_left", "full", "cancelled", "unknown"] as const;
 /** "When": the lifecycle, plus `removed` (a state in v2). */
 export const LIFECYCLES = ["upcoming", "started", "ended", "removed"] as const;
@@ -57,6 +59,7 @@ export const CITY_SORTS = {
 export type Dir = 1 | -1;
 
 export interface GameQuery {
+  site?: string; // the scraper's source key: one site, or every site when absent
   city?: string;
   from?: string; // YYYY-MM-DD, IST calendar day, inclusive
   to?: string;
@@ -74,10 +77,16 @@ export interface GameQuery {
 }
 
 export interface GroupQuery<S extends string> {
+  site?: string;
   city?: string;
   q?: string;
   sort: S;
   dir: Dir;
+}
+
+export interface RunQuery {
+  site?: string;
+  page: number;
 }
 
 /** The first value of a parameter, trimmed and length-capped; "" reads as absent. */
@@ -85,6 +94,21 @@ export function one(sp: SearchParams, key: string, max = 80): string | undefined
   const raw = sp[key];
   const value = (Array.isArray(raw) ? raw[0] : raw)?.trim();
   return value ? value.slice(0, max) : undefined;
+}
+
+/* A site is the scraper's source key ("sportssocial", "hof"): the same shape as a venue
+   key's prefix. Any well-formed key is accepted rather than a fixed list, so a site the
+   scraper adds later can be picked before it has a display name. */
+const SITE = /^[a-z][a-z0-9_]{0,31}$/;
+
+export function parseSite(raw: string | undefined): string | undefined {
+  return raw && SITE.test(raw) ? raw : undefined;
+}
+
+/** The site the URL asks for; undefined means every site. Read longer than a key can
+    be, so cutting the value to length can never make a bad one valid. */
+export function siteOf(sp: SearchParams): string | undefined {
+  return parseSite(one(sp, "site", 40));
 }
 
 function pick<T extends string>(value: string | undefined, allowed: readonly T[]): T | undefined {
@@ -111,6 +135,7 @@ export function parseGameQuery(sp: SearchParams): GameQuery {
   const from = one(sp, "from");
   const to = one(sp, "to");
   return {
+    site: siteOf(sp),
     city: one(sp, "city"),
     from: from && DAY.test(from) ? from : undefined,
     to: to && DAY.test(to) ? to : undefined,
@@ -136,7 +161,11 @@ export function parseGroupQuery<S extends string>(
 ): GroupQuery<S> {
   const sortKey = one(sp, "sort");
   const sort = sortKey && Object.hasOwn(sorts, sortKey) ? (sortKey as S) : fallback;
-  return { city: one(sp, "city"), q: one(sp, "q"), sort, dir: dir(sp, -1) };
+  return { site: siteOf(sp), city: one(sp, "city"), q: one(sp, "q"), sort, dir: dir(sp, -1) };
+}
+
+export function parseRunQuery(sp: SearchParams): RunQuery {
+  return { site: siteOf(sp), page: int(one(sp, "page"), 1, 100_000) ?? 1 };
 }
 
 export function escapeRegex(text: string): string {
@@ -147,6 +176,7 @@ export function escapeRegex(text: string): string {
     so the file always holds exactly the rows the screen describes. */
 export function gameFilter(q: Omit<GameQuery, "sort" | "dir" | "page">): Record<string, unknown> {
   const and: Record<string, unknown>[] = [];
+  if (q.site) and.push({ source: q.site });
   if (q.city) and.push({ city: q.city });
   if (q.from || q.to) {
     // localDate is the IST calendar day as YYYY-MM-DD, so string order is date order.
@@ -173,11 +203,17 @@ export function gameFilter(q: Omit<GameQuery, "sort" | "dir" | "page">): Record<
 }
 
 /** Filter for the venue and city roll-ups: they aggregate over games. */
-export function groupFilter(q: { city?: string; q?: string }): Record<string, unknown> {
+export function groupFilter(q: { site?: string; city?: string; q?: string }): Record<string, unknown> {
   const and: Record<string, unknown>[] = [];
+  if (q.site) and.push({ source: q.site });
   if (q.city) and.push({ city: q.city });
   if (q.q) and.push({ "venue.name": { $regex: escapeRegex(q.q), $options: "i" } });
   return and.length ? { $and: and } : {};
+}
+
+/** The scrape_runs filter: one site's runs, or every site's. */
+export function runFilter(q: { site?: string }): Record<string, unknown> {
+  return q.site ? { source: q.site } : {};
 }
 
 /** A query string for links: the current values with some replaced or removed.

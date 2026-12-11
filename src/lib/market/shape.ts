@@ -74,12 +74,16 @@ export interface GameDoc {
   confirmed?: boolean;
   labels?: string[];
   tracked?: { booking?: string };
+  /** What only one site has. The keys named here have columns of their own; any other
+      key is shown as it is (`siteFields`), so a new site needs no change here. */
   sourceData?: {
     urgency?: string;
     confirmText?: string | null;
+    gameOnBadge?: boolean;
     participants?: number | null;
     parties?: number | null;
     validFrom?: Date;
+    [key: string]: unknown;
   };
   milestones?: Partial<Record<MilestoneName, { at: Date; after?: Date | null }>>;
   outcome?: {
@@ -180,7 +184,8 @@ export interface GameView {
   fullWhenLastSeen: boolean;
   /** One word for a table: cancelled / removed / postponed, else the lifecycle. */
   when: string;
-  /** The site's own label: `kind` is Sports Social's urgency key, `text` verbatim. */
+  /** The site's own label: `labelKind` is its urgency key (params.ts STATUSES), `label`
+      the site's own words. */
   labelKind?: string;
   label?: string;
   confirmed?: boolean;
@@ -297,6 +302,31 @@ export function gameView(g: GameDoc): GameView {
     views.set(g, view);
   }
   return view;
+}
+
+// The `sourceData` keys a game page already shows in a cell of their own.
+const SHOWN_ELSEWHERE: ReadonlySet<string> = new Set([
+  "urgency", "confirmText", "confirmA", "confirmB", "gameOnBadge", "participants", "parties", "validFrom",
+]);
+
+function siteValue(value: unknown): string | undefined {
+  if (value === null || value === undefined) return undefined;
+  if (value instanceof Date) return istDateTime(value);
+  if (typeof value === "boolean") return value ? "yes" : "no";
+  if (Array.isArray(value)) return value.length ? value.map(String).join(", ") : undefined;
+  if (typeof value === "object") return JSON.stringify(value);
+  const text = String(value).trim();
+  return text || undefined;
+}
+
+/** What only this game's site records, beyond the columns every site shares: e.g.
+    Humans of Football's "game type". Empty values are left out; "gameType" reads as
+    "game type". */
+export function siteFields(g: Pick<GameDoc, "sourceData">): { name: string; value: string }[] {
+  return Object.entries(g.sourceData ?? {}).flatMap(([key, raw]) => {
+    const value = SHOWN_ELSEWHERE.has(key) ? undefined : siteValue(raw);
+    return value === undefined ? [] : [{ name: key.replace(/([a-z\d])([A-Z])/g, "$1 $2").toLowerCase(), value }];
+  });
 }
 
 // -- games: the same rules as MongoDB expressions ($addFields, $group) ---------------

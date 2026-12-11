@@ -1,8 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { ObjectId } from "mongodb";
-import { istDateTime } from "./format.ts";
-import { changesCell, describeChange, gameView, snapshotView, venueKeyOf, type GameDoc, type SnapshotDoc } from "./shape.ts";
+import { istDateTime, sourceName } from "./format.ts";
+import {
+  changesCell, describeChange, gameView, siteFields, snapshotView, venueKeyOf, type GameDoc, type SnapshotDoc,
+} from "./shape.ts";
 
 const id = (n: number) => ({ toHexString: () => String(n) }) as unknown as ObjectId;
 const at = (hhmm: string) => new Date(`2026-12-07T${hhmm}:00Z`);
@@ -210,4 +212,75 @@ test("a v1 snapshot: booking from seats, else availability, else the label", () 
 test("describeChange says nothing for nothing", () => {
   assert.equal(describeChange({ path: "capacity.left", from: undefined, to: 3 }), "capacity.left: — → 3");
   assert.equal(describeChange({ path: "labels", from: [], to: ["Open"] }), "labels: none → Open");
+});
+
+/** A Humans of Football game as the scraper stores it (game 6372, read after kickoff). */
+function hofGame(over: Partial<GameDoc> = {}): GameDoc {
+  return {
+    _id: id(7),
+    schemaVersion: 2,
+    source: "hof",
+    externalId: "6372",
+    url: "https://playwithhof.com/play/games/6372",
+    title: "7v7 pickup football at Conscient Sports | Vasant Kunj",
+    format: "7v7",
+    city: "Delhi",
+    metro: "delhi-ncr",
+    localDate: "2026-12-11",
+    localStart: "20:00",
+    weekday: "Fri",
+    startsAt: new Date("2026-12-11T14:30:00Z"),
+    venue: { key: "hof:conscient-sports-vasant-kunj", externalId: "conscient-sports-vasant-kunj", name: "Conscient Sports | Vasant Kunj" },
+    price: { currentPaise: 33000, listPaise: 45000 },
+    capacity: { total: 14, left: 0, booked: 14 },
+    lifecycle: "started",
+    firstSeenAt: new Date("2026-12-10T19:56:00Z"),
+    state: "scheduled",
+    booking: "closed",
+    labels: ["Full · join waitlist"],
+    tracked: { booking: "closed" },
+    sourceData: { urgency: "full", gameType: "HOF Select", pageChips: [] },
+    milestones: { listed: { at: new Date("2026-12-10T19:56:00Z") }, full: { at: new Date("2026-12-11T12:53:00Z"), after: new Date("2026-12-11T04:23:00Z") } },
+    outcome: { finalState: "scheduled", finalBooked: 14, finalCapacity: 14, finalLeft: 0, via: "final_read" },
+    ...over,
+  };
+}
+
+test("a Humans of Football game reads through the same view as any other site's", () => {
+  const v = gameView(hofGame());
+  assert.equal(v.v2, true);
+  assert.equal(v.state, "scheduled");
+  assert.equal(v.booking, "closed");
+  assert.equal(v.labelKind, "full"); // their chip, keyed like every site's label
+  assert.equal(v.label, "Full · join waitlist");
+  assert.equal(v.venueKey, "hof:conscient-sports-vasant-kunj");
+  assert.equal(v.parties, undefined); // Sports Social's alone: the game page leaves the cell out
+  assert.equal(v.listedFrom, undefined);
+  assert.deepEqual(v.outcome, { state: "scheduled", booked: 14, capacity: 14, left: 0, via: "final_read" });
+  assert.deepEqual(v.milestones.map((m) => m.name), ["listed", "full"]);
+});
+
+test("what only one site records is shown as it is, minus what has a cell of its own", () => {
+  assert.deepEqual(siteFields(hofGame()), [{ name: "game type", value: "HOF Select" }]); // empty pageChips left out
+  assert.deepEqual(siteFields(hofGame({ sourceData: { urgency: "open", pageChips: ["Postponed", "Rain"] } })), [
+    { name: "page chips", value: "Postponed, Rain" },
+  ]);
+  const sportsSocial = {
+    sourceData: {
+      urgency: "few_left", confirmText: "4/12 Confirm", confirmA: 4, confirmB: 12, gameOnBadge: false,
+      participants: 11, parties: 9, validFrom: new Date("2026-12-07T01:00:00Z"), internalId: 81234,
+    },
+  };
+  assert.deepEqual(siteFields(sportsSocial), [{ name: "internal id", value: "81234" }]);
+  assert.deepEqual(siteFields({}), []);
+  assert.deepEqual(siteFields({ sourceData: { newFlag: true, note: "  ", seenAt: new Date("2026-12-07T01:00:00Z") } }), [
+    { name: "new flag", value: "yes" },
+    { name: "seen at", value: istDateTime(new Date("2026-12-07T01:00:00Z")) },
+  ]);
+});
+
+test("each site has a name, and a site added later shows its key until named", () => {
+  assert.equal(sourceName("sportssocial"), "Sports Social");
+  assert.equal(sourceName("hof"), "Humans of Football");
+  assert.equal(sourceName("playo"), "playo");
 });

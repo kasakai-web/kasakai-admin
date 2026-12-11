@@ -2,20 +2,26 @@ import "server-only";
 import { ObjectId, type Document } from "mongodb";
 import { getMarketDb } from "./db";
 import {
-  CITY_SORTS, GAME_SORTS, PAGE_SIZE, VENUE_SORTS,
-  gameFilter, groupFilter,
-  type Dir, type GameQuery, type GroupQuery,
+  CITY_SORTS, GAME_SORTS, PAGE_SIZE, STATUSES, VENUE_SORTS,
+  gameFilter, groupFilter, parseSite, runFilter,
+  type Dir, type GameQuery, type GroupQuery, type RunQuery,
 } from "./params";
-import { EXPR, type GameDoc, type SnapshotDoc } from "./shape";
+import { EXPR, SCHEMA_V2, type GameDoc, type SnapshotDoc } from "./shape";
 
 /* Every read the market viewer makes. Read-only by construction: only find,
    aggregate, distinct and count are called. The document shapes, in both of the
-   scraper's layouts, and every rule that depends on them are in shape.ts. */
+   scraper's layouts, and every rule that depends on them are in shape.ts.
+
+   Every read takes the site (the scraper's source key) the page is showing, or none
+   for every site: the scraper keeps all sites in the same collections, one `source`
+   field apart. */
 
 export type { GameDoc, SnapshotDoc, VenueRef } from "./shape";
 
 export interface GroupRow {
   _id: string | null; // the venue key ("<source>:<id>") or the city
+  source?: string; // venues: the site the venue is listed on
+  sources?: string[]; // cities: every site with games there
   name?: string;
   city?: string;
   url?: string;
@@ -59,6 +65,7 @@ const FILL = {
   $cond: [{ $gt: ["$capacity.total", 0] }, { $divide: ["$capacity.booked", "$capacity.total"] }, null],
 };
 const ONE_IF = (cond: unknown) => ({ $cond: [cond, 1, 0] });
+const ofSite = (site?: string) => (site ? { source: site } : {});
 
 /** Sort with missing values LAST in both directions (MongoDB puts null first). */
 function sortStages(field: string, dir: Dir, tieBreak: Record<string, 1 | -1>): Document[] {
@@ -72,6 +79,19 @@ function sortStages(field: string, dir: Dir, tieBreak: Record<string, 1 | -1>): 
 }
 
 const games = async () => (await getMarketDb()).collection<GameDoc>("games");
+
+// -- sites --------------------------------------------------------------------------
+
+/** Every site the scraper has data or a schedule for, as source keys. */
+export async function listSites(): Promise<string[]> {
+  const db = await getMarketDb();
+  const [withGames, scheduled] = await Promise.all([
+    db.collection<GameDoc>("games").distinct("source"),
+    db.collection<{ _id: string }>("source_state").distinct("_id"),
+  ]);
+  const keys = [...withGames, ...scheduled].filter((k): k is string => typeof k === "string" && parseSite(k) === k);
+  return [...new Set(keys)].sort();
+}
 
 // -- games --------------------------------------------------------------------------
 
@@ -144,7 +164,7 @@ export async function streamSnapshots(
           localField: "gameId",
           foreignField: "_id",
           as: "game",
-          pipeline: [{ $project: { externalId: 1, city: 1, title: 1, startsAt: 1, localDate: 1, localStart: 1, venue: 1 } }],
+          pipeline: [{ $project: { source: 1, externalId: 1, city: 1, title: 1, startsAt: 1, localDate: 1, localStart: 1, venue: 1 } }],
         },
       },
       { $unwind: "$game" },
@@ -157,25 +177,34 @@ export interface FilterOptions {
   cities: string[];
   formats: string[];
   venues: { id: string; name: string; city: string }[]; // id: the venue key
+  /** The label kinds this site's games carry, in STATUSES order. */
+  labels: string[];
 }
 
-export async function filterOptions(): Promise<FilterOptions> {
+export async function filterOptions(site?: string): Promise<FilterOptions> {
   const col = await games();
-  const [cities, formats, venues] = await Promise.all([
-    col.distinct("city"),
-    col.distinct("format"),
+  const where = ofSite(site);
+  const [cities, formats, venues, v2Labels, v1Labels] = await Promise.all([
+    col.distinct("city", where),
+    col.distinct("format", where),
     col
       .aggregate<{ _id: string; name: string; city: string }>([
+        { $match: where },
         { $group: { _id: EXPR.venueKey, name: { $first: "$venue.name" }, city: { $first: "$city" } } },
         { $match: { _id: { $type: "string" } } },
         { $sort: { city: 1, name: 1 } },
       ])
       .toArray(),
+    // The same two places labelFilter looks: v2's urgency key, v1's status.
+    col.distinct("sourceData.urgency", { ...where, schemaVersion: SCHEMA_V2 }),
+    col.distinct("status", { ...where, schemaVersion: { $ne: SCHEMA_V2 } }),
   ]);
+  const present = new Set<unknown>([...v2Labels, ...v1Labels]);
   return {
     cities: (cities as string[]).filter(Boolean).sort(),
     formats: (formats as (string | null)[]).filter((f): f is string => Boolean(f)).sort(),
     venues: venues.map((v) => ({ id: v._id, name: v.name ?? `Venue ${v._id}`, city: v.city })),
+    labels: STATUSES.filter((s) => present.has(s)),
   };
 }
 
@@ -195,11 +224,12 @@ function rollUp(by: "venue" | "city"): Document {
     nextGame: { $min: { $cond: [EXPR.upcoming, "$startsAt", null] } },
   };
   if (by === "city") {
-    return { $group: { _id: "$city", venueIds: { $addToSet: "$venueKey" }, ...common } };
+    return { $group: { _id: "$city", venueIds: { $addToSet: "$venueKey" }, sources: { $addToSet: "$source" }, ...common } };
   }
   return {
     $group: {
       _id: "$venueKey",
+      source: { $last: "$source" }, // one site per venue key: the key starts with it
       name: { $last: "$venue.name" },
       city: { $last: "$city" },
       url: { $last: "$venue.url" },
@@ -217,7 +247,7 @@ async function groups<S extends string>(
   q: GroupQuery<S>,
   sorts: Record<S, string>,
 ): Promise<GroupRow[]> {
-  return (await games())
+  const rows = await (await games())
     .aggregate<GroupRow>([
       { $match: groupFilter(q) },
       { $addFields: { fill: FILL, lastSeen: EXPR.lastSeen, venueKey: EXPR.venueKey } },
@@ -227,16 +257,18 @@ async function groups<S extends string>(
       ...sortStages(sorts[q.sort], q.dir, { upcoming: -1, games: -1, _id: 1 }),
     ])
     .toArray();
+  for (const row of rows) row.sources?.sort(); // $addToSet keeps no order
+  return rows;
 }
 
 export const venueRows = (q: GroupQuery<keyof typeof VENUE_SORTS>) => groups("venue", q, VENUE_SORTS);
 export const cityRows = (q: GroupQuery<keyof typeof CITY_SORTS>) => groups("city", q, CITY_SORTS);
 
 /** How many games start in each weekday × IST kick-off hour: when the market plays. */
-export async function kickoffGrid(city?: string): Promise<{ weekday: string; hour: string; games: number }[]> {
+export async function kickoffGrid(q: { site?: string; city?: string }): Promise<{ weekday: string; hour: string; games: number }[]> {
   return (await games())
     .aggregate<{ _id: { weekday: string; hour: string }; games: number }>([
-      { $match: groupFilter({ city }) },
+      { $match: groupFilter(q) },
       { $group: { _id: { weekday: "$weekday", hour: { $substrBytes: ["$localStart", 0, 2] } }, games: { $sum: 1 } } },
     ])
     .toArray()
@@ -255,49 +287,40 @@ export interface Overview {
   soldOutUpcoming: number;
   cancelled7d: number;
   addedPerDay: { day: string; games: number }[];
-  lastRun: RunDoc | null;
-  lastFinished: RunDoc | null;
-  nextRunAt?: Date;
-  circuit?: { state?: string; until?: Date; reason?: string };
 }
 
-export async function overview(now: Date = new Date()): Promise<Overview> {
-  const db = await getMarketDb();
-  const col = db.collection<GameDoc>("games");
+/** The market's headline numbers: one site's, or every site's together. */
+export async function overview(site?: string, now: Date = new Date()): Promise<Overview> {
+  const col = await games();
   const weekAgo = new Date(now.getTime() - 7 * 86_400_000);
   const fortnightAgo = new Date(now.getTime() - 14 * 86_400_000);
-  const [totals] = await col
-    .aggregate<Omit<Overview, "addedPerDay" | "lastRun" | "lastFinished" | "nextRunAt" | "circuit" | "citiesLive" | "venues"> & {
-      cities: string[];
-      venueIds: (string | null)[];
-    }>([
-      { $addFields: { fill: FILL, up: EXPR.upcoming, venueKey: EXPR.venueKey } },
-      {
-        $group: {
-          _id: null,
-          games: { $sum: 1 },
-          upcoming: { $sum: ONE_IF("$up") },
-          cities: { $addToSet: { $cond: ["$up", "$city", "$$REMOVE"] } },
-          venueIds: { $addToSet: "$venueKey" },
-          readUpcoming: { $sum: ONE_IF({ $and: ["$up", { $ne: ["$fill", null] }] }) },
-          avgFillUpcoming: { $avg: { $cond: ["$up", "$fill", null] } },
-          soldOutUpcoming: { $sum: ONE_IF({ $and: ["$up", EXPR.fullWhenLastSeen] }) },
-          cancelled7d: { $sum: ONE_IF({ $and: [EXPR.cancelled, { $gte: [EXPR.cancelledAt, weekAgo] }] }) },
+  const [[totals], addedPerDay] = await Promise.all([
+    col
+      .aggregate<Omit<Overview, "addedPerDay" | "citiesLive" | "venues"> & { cities: string[]; venueIds: (string | null)[] }>([
+        { $match: ofSite(site) },
+        { $addFields: { fill: FILL, up: EXPR.upcoming, venueKey: EXPR.venueKey } },
+        {
+          $group: {
+            _id: null,
+            games: { $sum: 1 },
+            upcoming: { $sum: ONE_IF("$up") },
+            cities: { $addToSet: { $cond: ["$up", "$city", "$$REMOVE"] } },
+            venueIds: { $addToSet: "$venueKey" },
+            readUpcoming: { $sum: ONE_IF({ $and: ["$up", { $ne: ["$fill", null] }] }) },
+            avgFillUpcoming: { $avg: { $cond: ["$up", "$fill", null] } },
+            soldOutUpcoming: { $sum: ONE_IF({ $and: ["$up", EXPR.fullWhenLastSeen] }) },
+            cancelled7d: { $sum: ONE_IF({ $and: [EXPR.cancelled, { $gte: [EXPR.cancelledAt, weekAgo] }] }) },
+          },
         },
-      },
-    ])
-    .toArray();
-  const [addedPerDay, lastRun, lastFinished, state] = await Promise.all([
+      ])
+      .toArray(),
     col
       .aggregate<{ _id: string; games: number }>([
-        { $match: { firstSeenAt: { $gte: fortnightAgo } } },
+        { $match: { ...ofSite(site), firstSeenAt: { $gte: fortnightAgo } } },
         { $group: { _id: { $dateToString: { date: "$firstSeenAt", format: "%Y-%m-%d", timezone: "Asia/Kolkata" } }, games: { $sum: 1 } } },
         { $sort: { _id: 1 } },
       ])
       .toArray(),
-    db.collection<RunDoc>("scrape_runs").findOne({}, { sort: { startedAt: -1 } }),
-    db.collection<RunDoc>("scrape_runs").findOne({ status: { $ne: "running" } }, { sort: { startedAt: -1 } }),
-    db.collection<{ _id: string; nextRunAt?: Date; circuit?: Overview["circuit"] }>("source_state").findOne({}),
   ]);
   return {
     games: totals?.games ?? 0,
@@ -309,24 +332,48 @@ export async function overview(now: Date = new Date()): Promise<Overview> {
     soldOutUpcoming: totals?.soldOutUpcoming ?? 0,
     cancelled7d: totals?.cancelled7d ?? 0,
     addedPerDay: addedPerDay.map((d) => ({ day: d._id, games: d.games })),
-    lastRun,
-    lastFinished,
-    nextRunAt: state?.nextRunAt,
-    circuit: state?.circuit,
   };
+}
+
+/** One site's scraper: its runs and its schedule are its own (the scraper runs every
+    site in its own thread, with its own cadence and circuit breaker). */
+export interface ScraperStatus {
+  source: string;
+  lastRun: RunDoc | null;
+  lastFinished: RunDoc | null;
+  nextRunAt?: Date;
+  circuit?: { state?: string; until?: Date; reason?: string };
+}
+
+export async function scraperStatus(site?: string): Promise<ScraperStatus[]> {
+  const db = await getMarketDb();
+  const runs = db.collection<RunDoc>("scrape_runs");
+  const states = db.collection<{ _id: string; nextRunAt?: Date; circuit?: ScraperStatus["circuit"] }>("source_state");
+  const sources = site ? [site] : await listSites();
+  return Promise.all(
+    sources.map(async (source) => {
+      const [lastRun, lastFinished, state] = await Promise.all([
+        runs.findOne({ source }, { sort: { startedAt: -1 } }),
+        runs.findOne({ source, status: { $ne: "running" } }, { sort: { startedAt: -1 } }),
+        states.findOne({ _id: source }),
+      ]);
+      return { source, lastRun, lastFinished, nextRunAt: state?.nextRunAt, circuit: state?.circuit };
+    }),
+  );
 }
 
 // -- runs ---------------------------------------------------------------------------
 
-export async function listRuns(page: number): Promise<{ total: number; rows: RunDoc[] }> {
+export async function listRuns(q: RunQuery): Promise<{ total: number; rows: RunDoc[] }> {
   const col = (await getMarketDb()).collection<RunDoc>("scrape_runs");
+  const filter = runFilter(q);
   const [total, rows] = await Promise.all([
-    col.countDocuments({}),
-    col.find({}).sort({ startedAt: -1 }).skip((page - 1) * PAGE_SIZE).limit(PAGE_SIZE).toArray(),
+    col.countDocuments(filter),
+    col.find(filter).sort({ startedAt: -1 }).skip((q.page - 1) * PAGE_SIZE).limit(PAGE_SIZE).toArray(),
   ]);
   return { total, rows };
 }
 
-export async function streamRuns(): Promise<AsyncIterable<RunDoc>> {
-  return (await getMarketDb()).collection<RunDoc>("scrape_runs").find({}).sort({ startedAt: -1 });
+export async function streamRuns(q: Pick<RunQuery, "site">): Promise<AsyncIterable<RunDoc>> {
+  return (await getMarketDb()).collection<RunDoc>("scrape_runs").find(runFilter(q)).sort({ startedAt: -1 });
 }

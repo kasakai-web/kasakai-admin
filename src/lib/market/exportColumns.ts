@@ -57,6 +57,7 @@ export const GAME_COLUMNS: Column<GameDoc>[] = [
 ];
 
 export const SNAPSHOT_COLUMNS: Column<SnapshotDoc & { game: GameDoc }>[] = [
+  { header: "source", value: (s) => s.game.source },
   { header: "game_id", value: (s) => s.game.externalId },
   { header: "city", value: (s) => s.game.city },
   { header: "venue", value: (s) => s.game.venue?.name },
@@ -95,6 +96,7 @@ const groupCommon: Column<GroupRow>[] = [
 ];
 
 export const VENUE_COLUMNS: Column<GroupRow>[] = [
+  { header: "source", value: (r) => r.source },
   { header: "venue_key", value: (r) => r._id },
   { header: "venue", value: (r) => r.name },
   { header: "city", value: (r) => r.city },
@@ -108,12 +110,14 @@ export const VENUE_COLUMNS: Column<GroupRow>[] = [
 
 export const CITY_COLUMNS: Column<GroupRow>[] = [
   { header: "city", value: (r) => r._id },
+  { header: "sources", value: (r) => (r.sources ?? []).join(" ") }, // every site counted in the row
   { header: "venues", value: (r) => r.venues },
   ...groupCommon,
 ];
 
 export const RUN_COLUMNS: Column<RunDoc>[] = [
   { header: "run_id", value: (r) => r._id.toHexString() },
+  { header: "source", value: (r) => r.source },
   { header: "trigger", value: (r) => r.trigger },
   { header: "status", value: (r) => r.status },
   { header: "started_utc", value: (r) => r.startedAt },
@@ -122,8 +126,9 @@ export const RUN_COLUMNS: Column<RunDoc>[] = [
   { header: "requests", value: (r) => r.stats?.fetch?.requests },
   { header: "status_codes", value: (r) => Object.entries(r.stats?.fetch?.byStatus ?? {}).map(([k, v]) => `${k}:${v}`).join(" ") },
   { header: "mean_gap_s", value: (r) => r.stats?.fetch?.meanGapSeconds },
-  { header: "cities_complete", value: (r) => r.stats?.listing?.partitionsComplete },
-  { header: "cities", value: (r) => r.stats?.listing?.partitions },
+  // A listing part is a city on Sports Social and the whole list on Humans of Football.
+  { header: "listing_parts_complete", value: (r) => r.stats?.listing?.partitionsComplete },
+  { header: "listing_parts", value: (r) => r.stats?.listing?.partitions },
   { header: "listing_pages", value: (r) => r.stats?.listing?.pages },
   { header: "cards", value: (r) => r.stats?.listing?.cards },
   { header: "new_games", value: (r) => r.stats?.listing?.new },

@@ -2,7 +2,7 @@ import Link from "next/link";
 import { FILTER_SELECT, SEARCH_INPUT, TABLE, TABLE_WRAP, TOPBAR_BTN } from "@/components/admin/dashboard/shared/styles";
 import { FilterForm } from "@/components/market/client";
 import { Badge, Empty, ExportLink, FillBar, Outbound, PageHead, Pager, SortHeader } from "@/components/market/ui";
-import { count, istDateTime, rupees } from "@/lib/market/format";
+import { count, istDateTime, rupees, sourceName } from "@/lib/market/format";
 import { LIFECYCLES, STATUSES, one, parseGameQuery, withParams, type SearchParams } from "@/lib/market/params";
 import { filterOptions, listGames } from "@/lib/market/queries";
 import { gameView } from "@/lib/market/shape";
@@ -20,9 +20,12 @@ export default async function MarketGames({
   const sp = await searchParams;
   const base = `/market/${key}`;
   const q = parseGameQuery(sp);
-  const [{ total, rows }, options] = await Promise.all([listGames(q), filterOptions()]);
+  const [{ total, rows }, options] = await Promise.all([listGames(q), filterOptions(q.site)]);
   const exportQs = withParams(sp, { page: undefined });
+  const siteQs = withParams({}, { site: q.site }); // what a link to another page keeps
   const venues = q.city ? options.venues.filter((v) => v.city === q.city) : options.venues;
+  // The labels this site's games carry (and the chosen one, so the dropdown shows it).
+  const labels = STATUSES.filter((s) => options.labels.includes(s) || s === q.status);
   const sort = (label: string, sortKey: string, title?: string) => (
     <SortHeader label={label} sortKey={sortKey} sp={sp} current={q.sort} dir={q.dir} title={title} />
   );
@@ -71,7 +74,7 @@ export default async function MarketGames({
           Their label
           <select name="status" defaultValue={q.status ?? ""} className={FILTER_SELECT}>
             <option value="">Any</option>
-            {STATUSES.map((s) => <option key={s} value={s}>{s.replace(/_/g, " ")}</option>)}
+            {labels.map((s) => <option key={s} value={s}>{s.replace(/_/g, " ")}</option>)}
           </select>
         </label>
         <label className={LABEL}>
@@ -100,7 +103,7 @@ export default async function MarketGames({
           <input type="checkbox" name="read" value="1" defaultChecked={q.read} /> With seat count only
         </label>
         <button type="submit" className={TOPBAR_BTN}>Apply</button>
-        <Link href={base + "/games"} className={TOPBAR_BTN}>Reset</Link>
+        <Link href={`${base}/games${siteQs}`} className={TOPBAR_BTN}>Reset</Link>
       </FilterForm>
 
       <div className={TABLE_WRAP}>
@@ -120,7 +123,7 @@ export default async function MarketGames({
               <th title="Cancelled, removed or postponed, else upcoming / started / ended">When</th>
               {sort("First seen", "firstSeen")}
               {sort("Page read", "checked", "When the game page was last read")}
-              <th>Site</th>
+              <th title="The site listing the game; opens its page there">Site</th>
             </tr>
           </thead>
           <tbody>
@@ -129,13 +132,13 @@ export default async function MarketGames({
               return (
               <tr key={String(g._id)}>
                 <td className="whitespace-nowrap">
-                  <Link href={`${base}/games/${String(g._id)}`} className="font-mono text-[13px] text-fg hover:text-accent">
+                  <Link href={`${base}/games/${String(g._id)}${siteQs}`} className="font-mono text-[13px] text-fg hover:text-accent">
                     {g.weekday} {g.localDate.slice(8)}/{g.localDate.slice(5, 7)} · {g.localStart}
                   </Link>
                 </td>
                 <td>{g.city}</td>
                 <td className="max-w-[280px]">
-                  <Link href={`${base}/games/${String(g._id)}`} className="line-clamp-2 hover:text-accent" title={g.title}>
+                  <Link href={`${base}/games/${String(g._id)}${siteQs}`} className="line-clamp-2 hover:text-accent" title={g.title}>
                     {g.venue?.name ?? g.title}
                   </Link>
                 </td>
@@ -156,7 +159,7 @@ export default async function MarketGames({
                 <td><Badge value={v.when} /></td>
                 <td className="font-mono text-[12px] whitespace-nowrap text-muted">{istDateTime(g.firstSeenAt)}</td>
                 <td className="font-mono text-[12px] whitespace-nowrap text-muted">{istDateTime(v.pageReadAt)}</td>
-                <td><Outbound href={g.url}>open ↗</Outbound></td>
+                <td className="whitespace-nowrap"><Outbound href={g.url}>{sourceName(g.source)} ↗</Outbound></td>
               </tr>
               );
             })}

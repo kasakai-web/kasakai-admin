@@ -3,8 +3,12 @@
 
 const IST = "Asia/Kolkata";
 
-/** Each scraped site's display name, by its source key in the scraper. */
-const SOURCE_NAMES: Readonly<Record<string, string>> = { sportssocial: "Sports Social" };
+/** Each scraped site's display name, by its source key in the scraper. A site the
+    scraper adds later shows its key until it is named here; nothing else is needed. */
+const SOURCE_NAMES: Readonly<Record<string, string>> = {
+  sportssocial: "Sports Social",
+  hof: "Humans of Football",
+};
 
 export function sourceName(source: string): string {
   return SOURCE_NAMES[source] ?? source;

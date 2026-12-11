@@ -18,7 +18,7 @@ export default async function MarketVenues({
   const sp = await searchParams;
   const base = `/market/${key}`;
   const q = parseGroupQuery(sp, VENUE_SORTS, "upcoming");
-  const [rows, options] = await Promise.all([venueRows(q), filterOptions()]);
+  const [rows, options] = await Promise.all([venueRows(q), filterOptions(q.site)]);
 
   return (
     <>
@@ -33,9 +33,9 @@ export default async function MarketVenues({
           <option value="">All cities</option>
           {options.cities.map((c) => <option key={c} value={c}>{c}</option>)}
         </select>
-        <Link href={`${base}/venues`} className={TOPBAR_BTN}>Reset</Link>
+        <Link href={`${base}/venues${withParams({}, { site: q.site })}`} className={TOPBAR_BTN}>Reset</Link>
       </FilterForm>
-      <GroupTable by="venue" rows={rows} sp={sp} sort={q.sort} dir={q.dir} base={base} />
+      <GroupTable by="venue" rows={rows} sp={sp} sort={q.sort} dir={q.dir} base={base} site={q.site} />
     </>
   );
 }

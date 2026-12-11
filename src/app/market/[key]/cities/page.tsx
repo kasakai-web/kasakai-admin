@@ -18,7 +18,11 @@ export default async function MarketCities({
   const sp = await searchParams;
   const base = `/market/${key}`;
   const q = parseGroupQuery(sp, CITY_SORTS, "upcoming");
-  const [rows, grid, options] = await Promise.all([cityRows({ ...q, city: undefined }), kickoffGrid(q.city), filterOptions()]);
+  const [rows, grid, options] = await Promise.all([
+    cityRows({ ...q, city: undefined }),
+    kickoffGrid({ site: q.site, city: q.city }),
+    filterOptions(q.site),
+  ]);
 
   const hours = [...new Set(grid.map((g) => g.hour))].sort();
   const cell = new Map(grid.map((g) => [`${g.weekday} ${g.hour}`, g.games]));
@@ -32,7 +36,7 @@ export default async function MarketCities({
         actions={<ExportLink href={`${base}/export/cities${withParams(sp, { city: undefined })}`}>Cities CSV</ExportLink>}
       />
       <div className="mb-8">
-        <GroupTable by="city" rows={rows} sp={sp} sort={q.sort} dir={q.dir} base={base} />
+        <GroupTable by="city" rows={rows} sp={sp} sort={q.sort} dir={q.dir} base={base} site={q.site} />
       </div>
 
       <PageHead

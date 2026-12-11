@@ -1,22 +1,22 @@
 import Link from "next/link";
 import { TABLE, TABLE_WRAP } from "@/components/admin/dashboard/shared/styles";
 import { Empty, FillBar, Outbound, SortHeader } from "@/components/market/ui";
-import { count, istDateTime, rupees } from "@/lib/market/format";
-import type { Dir, SearchParams } from "@/lib/market/params";
+import { count, istDateTime, rupees, sourceName } from "@/lib/market/format";
+import { withParams, type Dir, type SearchParams } from "@/lib/market/params";
 import type { GroupRow } from "@/lib/market/queries";
 
-/* The venue and city roll-ups share one table: the same measures, a different key. */
+/* The venue and city roll-ups share one table: the same measures, a different key.
+   With every site shown, each row also says which site (a venue) or sites (a city) it
+   is counted from; the links keep the site being looked at. */
 
 export function GroupTable({
-  by, rows, sp, sort, dir, base,
-}: { by: "venue" | "city"; rows: GroupRow[]; sp: SearchParams; sort: string; dir: Dir; base: string }) {
+  by, rows, sp, sort, dir, base, site,
+}: { by: "venue" | "city"; rows: GroupRow[]; sp: SearchParams; sort: string; dir: Dir; base: string; site?: string }) {
   const header = (label: string, key: string, title?: string) => (
     <SortHeader label={label} sortKey={key} sp={sp} current={sort} dir={dir} title={title} />
   );
-  const gamesLink = (r: GroupRow, extra = "") =>
-    by === "venue"
-      ? `${base}/games?venue=${encodeURIComponent(String(r._id))}${extra}`
-      : `${base}/games?city=${encodeURIComponent(String(r._id))}${extra}`;
+  const gamesLink = (r: GroupRow, lifecycle?: string) =>
+    `${base}/games${withParams({}, { site, [by]: r._id ?? undefined, lifecycle })}`;
 
   return (
     <div className={TABLE_WRAP}>
@@ -24,6 +24,7 @@ export function GroupTable({
         <thead>
           <tr>
             {by === "venue" ? header("Venue", "name") : header("City", "city")}
+            {!site && <th>{by === "venue" ? "Site" : "Sites"}</th>}
             {by === "venue" ? header("City", "city") : header("Venues", "venues")}
             {header("Upcoming", "upcoming")}
             {header("Tracked", "games")}
@@ -46,10 +47,21 @@ export function GroupTable({
                   String(r._id)
                 )}
               </td>
+              {!site && (
+                <td className="text-[13px] text-muted">
+                  {by === "venue" ? (r.source ? sourceName(r.source) : "—") : (r.sources ?? []).map(sourceName).join(" · ")}
+                </td>
+              )}
               <td>
-                {by === "venue" ? r.city : <Link className="text-info hover:underline" href={`${base}/venues?city=${encodeURIComponent(String(r._id))}`}>{count(r.venues)}</Link>}
+                {by === "venue" ? (
+                  r.city
+                ) : (
+                  <Link className="text-info hover:underline" href={`${base}/venues${withParams({}, { site, city: r._id ?? undefined })}`}>
+                    {count(r.venues)}
+                  </Link>
+                )}
               </td>
-              <td><Link className="text-info hover:underline" href={gamesLink(r, "&lifecycle=upcoming")}>{count(r.upcoming)}</Link></td>
+              <td><Link className="text-info hover:underline" href={gamesLink(r, "upcoming")}>{count(r.upcoming)}</Link></td>
               <td><Link className="text-info hover:underline" href={gamesLink(r)}>{count(r.games)}</Link></td>
               <td><FillBar ratio={r.avgFill} /> <span className="font-mono text-[11px] text-muted">n={r.read}</span></td>
               <td className="font-mono">{rupees(r.medianPrice)}</td>
@@ -59,8 +71,11 @@ export function GroupTable({
               {by === "venue" && <td className="font-mono text-[12px] whitespace-nowrap text-muted">{istDateTime(r.lastSeen)}</td>}
               {by === "venue" && (
                 <td className="whitespace-nowrap">
-                  <Outbound href={r.url}>site ↗</Outbound>{" "}
+                  {/* Not every site gives a venue a page or a map link. */}
+                  {r.url && <Outbound href={r.url}>site ↗</Outbound>}
+                  {r.url && r.mapsUrl && " "}
                   {r.mapsUrl && <Outbound href={r.mapsUrl}>map ↗</Outbound>}
+                  {!r.url && !r.mapsUrl && <span className="text-muted">—</span>}
                 </td>
               )}
             </tr>

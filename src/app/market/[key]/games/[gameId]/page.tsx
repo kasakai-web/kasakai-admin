@@ -3,8 +3,9 @@ import { notFound } from "next/navigation";
 import { GAME_INFO_CELL, GAME_INFO_GRID, TABLE, TABLE_WRAP, TOPBAR_BTN } from "@/components/admin/dashboard/shared/styles";
 import { Badge, Empty, ExportLink, FillBar, Outbound, PageHead } from "@/components/market/ui";
 import { count, istDateTime, pct, rupees, sourceName } from "@/lib/market/format";
+import { siteOf, withParams, type SearchParams } from "@/lib/market/params";
 import { gameSnapshots, getGame } from "@/lib/market/queries";
-import { gameView, snapshotView } from "@/lib/market/shape";
+import { gameView, siteFields, snapshotView } from "@/lib/market/shape";
 
 function Cell({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -21,12 +22,22 @@ const OUTCOME_VIA: Record<string, string> = {
   page_gone: "its page was gone",
 };
 
-export default async function MarketGame({ params }: { params: Promise<{ key: string; gameId: string }> }) {
+export default async function MarketGame({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ key: string; gameId: string }>;
+  searchParams: Promise<SearchParams>;
+}) {
   const { key, gameId } = await params;
+  // The site the list was showing, so "back" returns to it.
+  const site = siteOf(await searchParams);
   const base = `/market/${key}`;
   const game = await getGame(gameId);
   if (!game) notFound();
   const v = gameView(game);
+  const extras = siteFields(game);
+  const gameOnBadge = game.sourceData?.gameOnBadge === true;
   const history = (await gameSnapshots(game._id)).map((s) => ({ s, view: snapshotView(s) }));
   // One bar per seat count: a snapshot written for some other change repeats the last one.
   const seatReads: typeof history = [];
@@ -42,7 +53,9 @@ export default async function MarketGame({ params }: { params: Promise<{ key: st
   return (
     <>
       <div className="mb-4">
-        <Link href={`${base}/games`} className="font-mono text-[12px] text-muted hover:text-fg">← All games</Link>
+        <Link href={`${base}/games${withParams({}, { site })}`} className="font-mono text-[12px] text-muted hover:text-fg">
+          ← {site ? `${sourceName(site)} games` : "All games"}
+        </Link>
       </div>
       <PageHead
         title={game.venue?.name ?? game.title}
@@ -51,7 +64,9 @@ export default async function MarketGame({ params }: { params: Promise<{ key: st
             {game.title} · {game.city} · <Outbound href={game.url}>open on {sourceName(game.source)} ↗</Outbound>
           </>
         }
-        actions={<ExportLink href={`${base}/export/snapshots?game=${String(game._id)}`}>History CSV</ExportLink>}
+        actions={
+          <ExportLink href={`${base}/export/snapshots${withParams({}, { game: String(game._id), site: game.source })}`}>History CSV</ExportLink>
+        }
       />
 
       <div className={GAME_INFO_GRID}>
@@ -69,7 +84,10 @@ export default async function MarketGame({ params }: { params: Promise<{ key: st
           {game.capacity?.total ? `${count(game.capacity.booked)} / ${count(game.capacity.total)} (${count(game.capacity.left)} left)` : "not read yet"}
         </Cell>
         <Cell label="Fill"><FillBar ratio={game.fill} /></Cell>
-        <Cell label="Booking parties">{count(v.parties)} <span className="text-muted">(people booking together count once)</span></Cell>
+        {/* What only some sites show is left out where the game's site does not. */}
+        {typeof v.parties === "number" && (
+          <Cell label="Booking parties">{count(v.parties)} <span className="text-muted">(people booking together count once)</span></Cell>
+        )}
         <Cell label="Status">
           <Badge value={v.state} /> <Badge value={v.booking} />
           {v.confirmed === true && <span className="ml-1 text-muted">confirmed by the organiser</span>}
@@ -98,13 +116,29 @@ export default async function MarketGame({ params }: { params: Promise<{ key: st
             </ul>
           ) : "—"}
         </Cell>
-        <Cell label="Listed on their site">{istDateTime(v.listedFrom)}</Cell>
+        {v.listedFrom && <Cell label="Listed on their site">{istDateTime(v.listedFrom)}</Cell>}
         <Cell label="First seen by us">{istDateTime(game.firstSeenAt)}</Cell>
         <Cell label="Game page last read">{istDateTime(v.pageReadAt)}</Cell>
         <Cell label="Address">
           {game.venue?.address ?? "—"} {game.venue?.mapsUrl && <Outbound href={game.venue.mapsUrl}>map ↗</Outbound>}
         </Cell>
-        <Cell label="“Confirm” hint (unverified)">{v.confirmText ?? "—"}</Cell>
+        {(v.confirmText || gameOnBadge) && (
+          <Cell label="“Confirm” hint (unverified)">
+            {v.confirmText ?? "—"}
+            {gameOnBadge && <span className="text-muted"> · “Game On” badge</span>}
+          </Cell>
+        )}
+        {extras.length > 0 && (
+          <Cell label={`Only on ${sourceName(game.source)}`}>
+            <ul className="space-y-[2px] text-[13px]">
+              {extras.map((f) => (
+                <li key={f.name}>
+                  <span className="text-muted">{f.name}</span> {f.value}
+                </li>
+              ))}
+            </ul>
+          </Cell>
+        )}
         <Cell label="Data quality">
           {[...(game.quality?.listingFlags ?? []), ...(game.quality?.detailFlags ?? [])].join(", ") || "no flags"}
         </Cell>
@@ -165,7 +199,7 @@ export default async function MarketGame({ params }: { params: Promise<{ key: st
       </div>
       {v.venueKey && (
         <div className="mt-4">
-          <Link href={`${base}/games?venue=${encodeURIComponent(v.venueKey)}`} className={TOPBAR_BTN}>Other games at this venue</Link>
+          <Link href={`${base}/games${withParams({}, { site, venue: v.venueKey })}`} className={TOPBAR_BTN}>Other games at this venue</Link>
         </div>
       )}
     </>
