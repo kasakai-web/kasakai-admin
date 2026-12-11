@@ -6,80 +6,16 @@ import {
   gameFilter, groupFilter,
   type Dir, type GameQuery, type GroupQuery,
 } from "./params";
+import { EXPR, type GameDoc, type SnapshotDoc } from "./shape";
 
 /* Every read the market viewer makes. Read-only by construction: only find,
-   aggregate, distinct and count are called. The shapes mirror what
-   kasakai-scraper writes (storage/repository.py). */
+   aggregate, distinct and count are called. The document shapes, in both of the
+   scraper's layouts, and every rule that depends on them are in shape.ts. */
 
-export interface VenueRef {
-  externalId?: number;
-  name?: string;
-  slug?: string;
-  url?: string;
-  mapsUrl?: string;
-  address?: string;
-  geo?: { coordinates?: [number, number] };
-}
-
-export interface GameDoc {
-  _id: ObjectId;
-  source: string;
-  externalId: string;
-  internalId?: number;
-  url: string;
-  sport?: string;
-  city: string;
-  localDate: string;
-  localStart: string;
-  weekday: string;
-  startsAt: Date;
-  endsAt?: Date;
-  durationMins?: number;
-  title: string;
-  format?: string;
-  teamSize?: number;
-  venue: VenueRef;
-  price?: { listPaise?: number | null; currentPaise?: number | null; isFrom?: boolean; pagePaise?: number; pageListPaise?: number };
-  capacity?: { total?: number; left?: number; booked?: number; source?: string };
-  participants?: { count?: number | null; parties?: number | null };
-  status: string;
-  statusLabel?: string | null;
-  lifecycle: string;
-  outcome?: { finalStatus?: string; finalBooked?: number | null; finalTotal?: number | null; capturedAt?: Date; minutesFromStart?: number };
-  schemaOrg?: { eventStatus?: string; availability?: string; validFrom?: Date };
-  hints?: { confirmText?: string | null };
-  quality?: { listingFlags?: string[]; detailFlags?: string[]; provenance?: Record<string, string> };
-  firstSeenAt: Date;
-  lastSeenAt: Date;
-  lastDetailAt?: Date;
-  lastListingChangeAt?: Date;
-  cancelledObservedAt?: Date;
-  missingSince?: Date;
-  parserVersion?: string;
-  /** Computed per row: booked ÷ total from the game page; null until it is read. */
-  fill?: number | null;
-}
-
-export interface SnapshotDoc {
-  _id: ObjectId;
-  gameId: ObjectId;
-  externalId: string;
-  observedAt: Date;
-  prevObservedAt?: Date | null;
-  via: "listing" | "detail" | string;
-  runId?: ObjectId;
-  changed?: string[];
-  state: {
-    status?: string; statusLabel?: string | null;
-    priceListPaise?: number | null; priceCurrentPaise?: number | null;
-    capacityTotal?: number | null; capacityLeft?: number | null; booked?: number | null;
-    participants?: number | null; eventStatus?: string | null; availability?: string | null;
-    confirmText?: string | null; startsAt?: Date;
-  };
-}
+export type { GameDoc, SnapshotDoc, VenueRef } from "./shape";
 
 export interface GroupRow {
-  _id: string | number | null;
+  _id: string | null; // the venue key ("<source>:<id>") or the city
   name?: string;
   city?: string;
   url?: string;
@@ -122,9 +58,6 @@ export interface RunDoc {
 const FILL = {
   $cond: [{ $gt: ["$capacity.total", 0] }, { $divide: ["$capacity.booked", "$capacity.total"] }, null],
 };
-const IS_CANCELLED = {
-  $or: [{ $eq: ["$status", "cancelled"] }, { $eq: ["$outcome.finalStatus", "cancelled"] }],
-};
 const ONE_IF = (cond: unknown) => ({ $cond: [cond, 1, 0] });
 
 /** Sort with missing values LAST in both directions (MongoDB puts null first). */
@@ -142,10 +75,13 @@ const games = async () => (await getMarketDb()).collection<GameDoc>("games");
 
 // -- games --------------------------------------------------------------------------
 
+// Per-row values a game table sorts on.
+const GAME_FIELDS = { $addFields: { fill: FILL, pageReadAt: EXPR.pageReadAt } };
+
 function gamePipeline(q: GameQuery): Document[] {
   return [
     { $match: gameFilter(q) },
-    { $addFields: { fill: FILL } },
+    GAME_FIELDS,
     ...sortStages(GAME_SORTS[q.sort], q.dir, { startsAt: 1, _id: 1 }),
   ];
 }
@@ -158,7 +94,7 @@ export async function listGames(q: GameQuery): Promise<{ total: number; rows: Ga
         $facet: {
           total: [{ $count: "n" }],
           rows: [
-            { $addFields: { fill: FILL } },
+            GAME_FIELDS,
             ...sortStages(GAME_SORTS[q.sort], q.dir, { startsAt: 1, _id: 1 }),
             { $skip: (q.page - 1) * PAGE_SIZE },
             { $limit: PAGE_SIZE },
@@ -220,7 +156,7 @@ export async function streamSnapshots(
 export interface FilterOptions {
   cities: string[];
   formats: string[];
-  venues: { id: number; name: string; city: string }[];
+  venues: { id: string; name: string; city: string }[]; // id: the venue key
 }
 
 export async function filterOptions(): Promise<FilterOptions> {
@@ -229,9 +165,9 @@ export async function filterOptions(): Promise<FilterOptions> {
     col.distinct("city"),
     col.distinct("format"),
     col
-      .aggregate<{ _id: number; name: string; city: string }>([
-        { $match: { "venue.externalId": { $type: "number" } } },
-        { $group: { _id: "$venue.externalId", name: { $first: "$venue.name" }, city: { $first: "$city" } } },
+      .aggregate<{ _id: string; name: string; city: string }>([
+        { $group: { _id: EXPR.venueKey, name: { $first: "$venue.name" }, city: { $first: "$city" } } },
+        { $match: { _id: { $type: "string" } } },
         { $sort: { city: 1, name: 1 } },
       ])
       .toArray(),
@@ -248,22 +184,22 @@ export async function filterOptions(): Promise<FilterOptions> {
 function rollUp(by: "venue" | "city"): Document {
   const common = {
     games: { $sum: 1 },
-    upcoming: { $sum: ONE_IF({ $eq: ["$lifecycle", "upcoming"] }) },
+    upcoming: { $sum: ONE_IF(EXPR.upcoming) },
     read: { $sum: ONE_IF({ $ne: ["$fill", null] }) },
     avgFill: { $avg: "$fill" }, // $avg skips nulls: games not yet read don't count as empty
     medianPrice: { $median: { input: "$price.currentPaise", method: "approximate" } },
-    soldOut: { $sum: ONE_IF({ $eq: ["$status", "full"] }) },
-    cancelled: { $sum: ONE_IF(IS_CANCELLED) },
+    soldOut: { $sum: ONE_IF(EXPR.fullWhenLastSeen) },
+    cancelled: { $sum: ONE_IF(EXPR.cancelled) },
     firstSeen: { $min: "$firstSeenAt" },
-    lastSeen: { $max: "$lastSeenAt" },
-    nextGame: { $min: { $cond: [{ $eq: ["$lifecycle", "upcoming"] }, "$startsAt", null] } },
+    lastSeen: { $max: "$lastSeen" },
+    nextGame: { $min: { $cond: [EXPR.upcoming, "$startsAt", null] } },
   };
   if (by === "city") {
-    return { $group: { _id: "$city", venueIds: { $addToSet: "$venue.externalId" }, ...common } };
+    return { $group: { _id: "$city", venueIds: { $addToSet: "$venueKey" }, ...common } };
   }
   return {
     $group: {
-      _id: "$venue.externalId",
+      _id: "$venueKey",
       name: { $last: "$venue.name" },
       city: { $last: "$city" },
       url: { $last: "$venue.url" },
@@ -284,8 +220,8 @@ async function groups<S extends string>(
   return (await games())
     .aggregate<GroupRow>([
       { $match: groupFilter(q) },
-      { $sort: { lastSeenAt: 1 } }, // so $last picks the most recent name and links
-      { $addFields: { fill: FILL } },
+      { $addFields: { fill: FILL, lastSeen: EXPR.lastSeen, venueKey: EXPR.venueKey } },
+      { $sort: { lastSeen: 1 } }, // so $last picks the most recent name and links
       rollUp(by),
       ...(by === "city" ? [{ $addFields: { venues: { $size: "$venueIds" } } }, { $project: { venueIds: 0 } }] : []),
       ...sortStages(sorts[q.sort], q.dir, { upcoming: -1, games: -1, _id: 1 }),
@@ -333,22 +269,20 @@ export async function overview(now: Date = new Date()): Promise<Overview> {
   const [totals] = await col
     .aggregate<Omit<Overview, "addedPerDay" | "lastRun" | "lastFinished" | "nextRunAt" | "circuit" | "citiesLive" | "venues"> & {
       cities: string[];
-      venueIds: number[];
+      venueIds: (string | null)[];
     }>([
-      { $addFields: { fill: FILL, up: { $eq: ["$lifecycle", "upcoming"] } } },
+      { $addFields: { fill: FILL, up: EXPR.upcoming, venueKey: EXPR.venueKey } },
       {
         $group: {
           _id: null,
           games: { $sum: 1 },
           upcoming: { $sum: ONE_IF("$up") },
           cities: { $addToSet: { $cond: ["$up", "$city", "$$REMOVE"] } },
-          venueIds: { $addToSet: "$venue.externalId" },
+          venueIds: { $addToSet: "$venueKey" },
           readUpcoming: { $sum: ONE_IF({ $and: ["$up", { $ne: ["$fill", null] }] }) },
           avgFillUpcoming: { $avg: { $cond: ["$up", "$fill", null] } },
-          soldOutUpcoming: { $sum: ONE_IF({ $and: ["$up", { $eq: ["$status", "full"] }] }) },
-          cancelled7d: {
-            $sum: ONE_IF({ $and: [IS_CANCELLED, { $gte: [{ $ifNull: ["$cancelledObservedAt", "$lastSeenAt"] }, weekAgo] }] }),
-          },
+          soldOutUpcoming: { $sum: ONE_IF({ $and: ["$up", EXPR.fullWhenLastSeen] }) },
+          cancelled7d: { $sum: ONE_IF({ $and: [EXPR.cancelled, { $gte: [EXPR.cancelledAt, weekAgo] }] }) },
         },
       },
     ])

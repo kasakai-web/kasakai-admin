@@ -2,8 +2,9 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { GAME_INFO_CELL, GAME_INFO_GRID, TABLE, TABLE_WRAP, TOPBAR_BTN } from "@/components/admin/dashboard/shared/styles";
 import { Badge, Empty, ExportLink, FillBar, Outbound, PageHead } from "@/components/market/ui";
-import { count, istDateTime, pct, rupees } from "@/lib/market/format";
+import { count, istDateTime, pct, rupees, sourceName } from "@/lib/market/format";
 import { gameSnapshots, getGame } from "@/lib/market/queries";
+import { gameView, snapshotView } from "@/lib/market/shape";
 
 function Cell({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -14,13 +15,28 @@ function Cell({ label, children }: { label: string; children: React.ReactNode })
   );
 }
 
+const OUTCOME_VIA: Record<string, string> = {
+  final_read: "read after the game",
+  cancelled: "read when cancelled",
+  page_gone: "its page was gone",
+};
+
 export default async function MarketGame({ params }: { params: Promise<{ key: string; gameId: string }> }) {
   const { key, gameId } = await params;
   const base = `/market/${key}`;
   const game = await getGame(gameId);
   if (!game) notFound();
-  const history = await gameSnapshots(game._id);
-  const seatReads = history.filter((s) => typeof s.state.capacityTotal === "number" && s.state.capacityTotal > 0);
+  const v = gameView(game);
+  const history = (await gameSnapshots(game._id)).map((s) => ({ s, view: snapshotView(s) }));
+  // One bar per seat count: a snapshot written for some other change repeats the last one.
+  const seatReads: typeof history = [];
+  for (const entry of history) {
+    const { capacityTotal, booked } = entry.view;
+    if (typeof capacityTotal !== "number" || capacityTotal <= 0) continue;
+    const last = seatReads.at(-1)?.view;
+    if (last && last.capacityTotal === capacityTotal && last.booked === booked) continue;
+    seatReads.push(entry);
+  }
   const kickoff = new Date(game.startsAt).getTime();
 
   return (
@@ -32,14 +48,16 @@ export default async function MarketGame({ params }: { params: Promise<{ key: st
         title={game.venue?.name ?? game.title}
         sub={
           <>
-            {game.title} · {game.city} · <Outbound href={game.url}>open on Sports Social ↗</Outbound>
+            {game.title} · {game.city} · <Outbound href={game.url}>open on {sourceName(game.source)} ↗</Outbound>
           </>
         }
         actions={<ExportLink href={`${base}/export/snapshots?game=${String(game._id)}`}>History CSV</ExportLink>}
       />
 
       <div className={GAME_INFO_GRID}>
-        <Cell label="Kickoff (IST)">{game.weekday} {game.localDate} · {game.localStart} ({count(game.durationMins)} min)</Cell>
+        <Cell label="Kickoff (IST)">
+          {game.weekday} {game.localDate} · {game.localStart} ({count(game.durationMins)} min{game.endsAtAssumed ? ", assumed" : ""})
+        </Cell>
         <Cell label="Format">{game.format ?? "—"}</Cell>
         <Cell label="Price">
           {rupees(game.price?.currentPaise)}
@@ -51,24 +69,42 @@ export default async function MarketGame({ params }: { params: Promise<{ key: st
           {game.capacity?.total ? `${count(game.capacity.booked)} / ${count(game.capacity.total)} (${count(game.capacity.left)} left)` : "not read yet"}
         </Cell>
         <Cell label="Fill"><FillBar ratio={game.fill} /></Cell>
-        <Cell label="Booking parties">{count(game.participants?.parties)} <span className="text-muted">(people booking together count once)</span></Cell>
-        <Cell label="Their label"><Badge value={game.status} label={game.statusLabel ?? undefined} /></Cell>
+        <Cell label="Booking parties">{count(v.parties)} <span className="text-muted">(people booking together count once)</span></Cell>
+        <Cell label="Status">
+          <Badge value={v.state} /> <Badge value={v.booking} />
+          {v.confirmed === true && <span className="ml-1 text-muted">confirmed by the organiser</span>}
+        </Cell>
+        <Cell label="Their label">
+          <Badge value={v.labelKind ?? (v.label ? "unknown" : undefined)} label={v.label} />
+        </Cell>
         <Cell label="Lifecycle"><Badge value={game.lifecycle} /></Cell>
         <Cell label="Outcome">
-          {game.outcome ? (
+          {v.outcome ? (
             <>
-              <Badge value={game.outcome.finalStatus} />{" "}
-              {typeof game.outcome.finalBooked === "number" && `${game.outcome.finalBooked}/${game.outcome.finalTotal ?? "?"} played`}
+              <Badge value={v.outcome.state} />{" "}
+              {typeof v.outcome.booked === "number" && `${v.outcome.booked}/${v.outcome.capacity ?? "?"} booked`}
+              {v.outcome.via && <span className="text-muted"> · {OUTCOME_VIA[v.outcome.via] ?? v.outcome.via}</span>}
             </>
           ) : "—"}
         </Cell>
-        <Cell label="Listed on their site">{istDateTime(game.schemaOrg?.validFrom)}</Cell>
+        <Cell label="Milestones (IST)">
+          {v.milestones.length ? (
+            <ul className="space-y-[2px] text-[13px]">
+              {v.milestones.map((m) => (
+                <li key={m.name} title={m.after ? `between ${istDateTime(m.after)} and ${istDateTime(m.at)}` : undefined}>
+                  <span className="text-muted">{m.name}</span> {istDateTime(m.at)}
+                </li>
+              ))}
+            </ul>
+          ) : "—"}
+        </Cell>
+        <Cell label="Listed on their site">{istDateTime(v.listedFrom)}</Cell>
         <Cell label="First seen by us">{istDateTime(game.firstSeenAt)}</Cell>
-        <Cell label="Game page last read">{istDateTime(game.lastDetailAt)}</Cell>
+        <Cell label="Game page last read">{istDateTime(v.pageReadAt)}</Cell>
         <Cell label="Address">
           {game.venue?.address ?? "—"} {game.venue?.mapsUrl && <Outbound href={game.venue.mapsUrl}>map ↗</Outbound>}
         </Cell>
-        <Cell label="“Confirm” hint (unverified)">{game.hints?.confirmText ?? "—"}</Cell>
+        <Cell label="“Confirm” hint (unverified)">{v.confirmText ?? "—"}</Cell>
         <Cell label="Data quality">
           {[...(game.quality?.listingFlags ?? []), ...(game.quality?.detailFlags ?? [])].join(", ") || "no flags"}
         </Cell>
@@ -76,13 +112,13 @@ export default async function MarketGame({ params }: { params: Promise<{ key: st
 
       {seatReads.length > 0 && (
         <>
-          <PageHead title="Fill over time" sub="One bar per reading of the game page; hours before kickoff underneath." />
+          <PageHead title="Fill over time" sub="One bar per change in the seat count; hours before kickoff underneath." />
           <div className="mb-6 flex h-[150px] items-end gap-[6px] overflow-x-auto border border-border bg-surface px-4 pt-4 pb-2">
-            {seatReads.map((s) => {
-              const ratio = (s.state.booked ?? 0) / (s.state.capacityTotal ?? 1);
+            {seatReads.map(({ s, view }) => {
+              const ratio = (view.booked ?? 0) / (view.capacityTotal ?? 1);
               const hours = Math.round((kickoff - new Date(s.observedAt).getTime()) / 3_600_000);
               return (
-                <div key={String(s._id)} className="flex h-full min-w-[38px] flex-col items-center justify-end gap-1" title={`${istDateTime(s.observedAt)}: ${s.state.booked}/${s.state.capacityTotal}`}>
+                <div key={String(s._id)} className="flex h-full min-w-[38px] flex-col items-center justify-end gap-1" title={`${istDateTime(s.observedAt)}: ${view.booked}/${view.capacityTotal}`}>
                   <span className="font-mono text-[11px] text-body">{pct(ratio)}</span>
                   <div className="w-full rounded-t-[2px] bg-accent/70" style={{ height: `${Math.max(ratio * 80, 2)}%` }} />
                   <span className="font-mono text-[10px] text-muted">{hours >= 0 ? `-${hours}h` : `+${-hours}h`}</span>
@@ -93,37 +129,45 @@ export default async function MarketGame({ params }: { params: Promise<{ key: st
         </>
       )}
 
-      <PageHead title="Change history" sub={`${history.length} observations, each written only when something changed.`} />
+      <PageHead
+        title="Change history"
+        sub={`${history.length} observations, each written only when something changed. “Previous” is the last read by the same channel: only it saw the old value.`}
+      />
       <div className={TABLE_WRAP}>
         <table className={TABLE}>
           <thead>
             <tr>
               <th>Seen (IST)</th><th title="Last observation before this one">Previous</th><th>From</th><th>What changed</th>
-              <th>Their label</th><th>Price</th><th>Booked</th><th>Site status</th>
+              <th>State</th><th>Booking</th><th>Their label</th><th>Price</th><th>Booked</th>
             </tr>
           </thead>
           <tbody>
-            {history.map((s) => (
+            {history.map(({ s, view }, index) => (
               <tr key={String(s._id)}>
                 <td className="font-mono text-[13px] whitespace-nowrap">{istDateTime(s.observedAt)}</td>
                 <td className="font-mono text-[12px] whitespace-nowrap text-muted">{istDateTime(s.prevObservedAt)}</td>
                 <td><Badge value={s.via === "detail" ? "running" : "upcoming"} label={s.via === "detail" ? "game page" : "listing"} /></td>
-                <td className="text-[13px] text-muted">{(s.changed ?? []).join(", ") || "first sighting"}</td>
-                <td>{s.state.status ? <Badge value={s.state.status} label={s.state.statusLabel ?? undefined} /> : "—"}</td>
-                <td className="font-mono text-[13px]">{rupees(s.state.priceCurrentPaise)}</td>
-                <td className="font-mono text-[13px]">
-                  {typeof s.state.capacityTotal === "number" ? `${count(s.state.booked)}/${count(s.state.capacityTotal)}` : "—"}
+                <td className="text-[13px] text-muted">
+                  {index === 0 ? "first sighting" : view.changes.map((change) => <div key={change}>{change}</div>)}
                 </td>
-                <td className="text-[13px] text-muted">{[s.state.eventStatus, s.state.availability].filter(Boolean).join(" · ") || "—"}</td>
+                <td><Badge value={view.state} /></td>
+                <td><Badge value={view.booking} /></td>
+                <td>{view.label || view.labelKind ? <Badge value={view.labelKind ?? "unknown"} label={view.label} /> : "—"}</td>
+                <td className="font-mono text-[13px]">{rupees(view.priceCurrentPaise)}</td>
+                <td className="font-mono text-[13px]">
+                  {typeof view.capacityTotal === "number" ? `${count(view.booked)}/${count(view.capacityTotal)}` : "—"}
+                </td>
               </tr>
             ))}
           </tbody>
         </table>
         {history.length === 0 && <Empty>No history recorded for this game.</Empty>}
       </div>
-      <div className="mt-4">
-        <Link href={`${base}/games?venue=${game.venue?.externalId ?? ""}`} className={TOPBAR_BTN}>Other games at this venue</Link>
-      </div>
+      {v.venueKey && (
+        <div className="mt-4">
+          <Link href={`${base}/games?venue=${encodeURIComponent(v.venueKey)}`} className={TOPBAR_BTN}>Other games at this venue</Link>
+        </div>
+      )}
     </>
   );
 }

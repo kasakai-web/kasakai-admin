@@ -3,6 +3,13 @@
 
 const IST = "Asia/Kolkata";
 
+/** Each scraped site's display name, by its source key in the scraper. */
+const SOURCE_NAMES: Readonly<Record<string, string>> = { sportssocial: "Sports Social" };
+
+export function sourceName(source: string): string {
+  return SOURCE_NAMES[source] ?? source;
+}
+
 const dateTime = new Intl.DateTimeFormat("en-IN", {
   timeZone: IST, day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", hour12: false,
 });

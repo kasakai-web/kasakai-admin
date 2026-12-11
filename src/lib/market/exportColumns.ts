@@ -1,10 +1,12 @@
 import type { Column } from "./csv";
 import { inr, istIsoTime } from "./format";
-import type { GameDoc, GroupRow, RunDoc, SnapshotDoc } from "./queries";
+import type { GroupRow, RunDoc } from "./queries";
+import { changesCell, gameView, snapshotView, type GameDoc, type SnapshotDoc } from "./shape";
 
 /* The columns of each CSV export. Times are written twice: as a UTC instant (for
    machines) and as the IST date/time the game is actually played at (for people).
-   Money is a plain rupee number, so a spreadsheet can sum it. */
+   Money is a plain rupee number, so a spreadsheet can sum it. Values that differ
+   between the scraper's layouts are read through shape.ts, as the pages read them. */
 
 const fillPct = (ratio?: number | null) => (typeof ratio === "number" ? Math.round(ratio * 1000) / 10 : null);
 
@@ -12,13 +14,15 @@ export const GAME_COLUMNS: Column<GameDoc>[] = [
   { header: "source", value: (g) => g.source },
   { header: "game_id", value: (g) => g.externalId },
   { header: "url", value: (g) => g.url },
+  { header: "metro", value: (g) => g.metro },
   { header: "city", value: (g) => g.city },
   { header: "date_ist", value: (g) => g.localDate },
   { header: "weekday", value: (g) => g.weekday },
   { header: "start_ist", value: (g) => g.localStart },
   { header: "duration_mins", value: (g) => g.durationMins },
+  { header: "end_assumed", value: (g) => g.endsAtAssumed },
   { header: "starts_at_utc", value: (g) => g.startsAt },
-  { header: "venue_id", value: (g) => g.venue?.externalId },
+  { header: "venue_key", value: (g) => gameView(g).venueKey },
   { header: "venue", value: (g) => g.venue?.name },
   { header: "address", value: (g) => g.venue?.address },
   { header: "lat", value: (g) => g.venue?.geo?.coordinates?.[1] },
@@ -31,19 +35,24 @@ export const GAME_COLUMNS: Column<GameDoc>[] = [
   { header: "seats_booked", value: (g) => g.capacity?.booked },
   { header: "seats_left", value: (g) => g.capacity?.left },
   { header: "fill_pct", value: (g) => fillPct(g.fill) },
-  { header: "booking_parties", value: (g) => g.participants?.parties },
-  { header: "status", value: (g) => g.status },
-  { header: "their_label", value: (g) => g.statusLabel },
+  { header: "booking_parties", value: (g) => gameView(g).parties },
+  { header: "state", value: (g) => gameView(g).state },
+  { header: "booking", value: (g) => gameView(g).booking },
+  { header: "confirmed", value: (g) => gameView(g).confirmed },
+  { header: "their_label_kind", value: (g) => gameView(g).labelKind },
+  { header: "their_label", value: (g) => gameView(g).label },
   { header: "lifecycle", value: (g) => g.lifecycle },
-  { header: "outcome", value: (g) => g.outcome?.finalStatus },
-  { header: "outcome_booked", value: (g) => g.outcome?.finalBooked },
-  { header: "outcome_total", value: (g) => g.outcome?.finalTotal },
-  { header: "cancelled_seen_at_utc", value: (g) => g.cancelledObservedAt },
-  { header: "listed_from_utc", value: (g) => g.schemaOrg?.validFrom },
+  { header: "outcome", value: (g) => gameView(g).outcome?.state },
+  { header: "outcome_booked", value: (g) => gameView(g).outcome?.booked },
+  { header: "outcome_total", value: (g) => gameView(g).outcome?.capacity },
+  { header: "outcome_via", value: (g) => gameView(g).outcome?.via },
+  { header: "sold_out_at_utc", value: (g) => g.milestones?.full?.at },
+  { header: "cancelled_seen_at_utc", value: (g) => gameView(g).cancelledAt },
+  { header: "listed_from_utc", value: (g) => gameView(g).listedFrom },
   { header: "first_seen_utc", value: (g) => g.firstSeenAt },
-  { header: "last_seen_utc", value: (g) => g.lastSeenAt },
-  { header: "page_last_read_utc", value: (g) => g.lastDetailAt },
-  { header: "confirm_hint_unverified", value: (g) => g.hints?.confirmText },
+  { header: "last_seen_utc", value: (g) => gameView(g).lastSeenAt },
+  { header: "page_last_read_utc", value: (g) => gameView(g).pageReadAt },
+  { header: "confirm_hint_unverified", value: (g) => gameView(g).confirmText },
   { header: "flags", value: (g) => [...(g.quality?.listingFlags ?? []), ...(g.quality?.detailFlags ?? [])].join(" ") },
 ];
 
@@ -60,15 +69,15 @@ export const SNAPSHOT_COLUMNS: Column<SnapshotDoc & { game: GameDoc }>[] = [
   { header: "hours_before_kickoff", value: (s) => Math.round((s.game.startsAt.getTime() - s.observedAt.getTime()) / 36e4) / 10 },
   { header: "via", value: (s) => s.via },
   { header: "changed", value: (s) => (s.changed ?? []).join(" ") },
-  { header: "status", value: (s) => s.state.status },
-  { header: "their_label", value: (s) => s.state.statusLabel },
-  { header: "list_price_inr", value: (s) => inr(s.state.priceListPaise) },
-  { header: "price_inr", value: (s) => inr(s.state.priceCurrentPaise) },
-  { header: "seats_total", value: (s) => s.state.capacityTotal },
-  { header: "seats_booked", value: (s) => s.state.booked },
-  { header: "seats_left", value: (s) => s.state.capacityLeft },
-  { header: "event_status", value: (s) => s.state.eventStatus },
-  { header: "availability", value: (s) => s.state.availability },
+  { header: "changes", value: (s) => changesCell(s) },
+  { header: "state", value: (s) => snapshotView(s).state },
+  { header: "booking", value: (s) => snapshotView(s).booking },
+  { header: "their_label", value: (s) => snapshotView(s).label },
+  { header: "list_price_inr", value: (s) => inr(snapshotView(s).priceListPaise) },
+  { header: "price_inr", value: (s) => inr(snapshotView(s).priceCurrentPaise) },
+  { header: "seats_total", value: (s) => snapshotView(s).capacityTotal },
+  { header: "seats_booked", value: (s) => snapshotView(s).booked },
+  { header: "seats_left", value: (s) => snapshotView(s).capacityLeft },
   { header: "run_id", value: (s) => s.runId?.toHexString() },
 ];
 
@@ -86,7 +95,7 @@ const groupCommon: Column<GroupRow>[] = [
 ];
 
 export const VENUE_COLUMNS: Column<GroupRow>[] = [
-  { header: "venue_id", value: (r) => r._id },
+  { header: "venue_key", value: (r) => r._id },
   { header: "venue", value: (r) => r.name },
   { header: "city", value: (r) => r.city },
   { header: "address", value: (r) => r.address },

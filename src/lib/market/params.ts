@@ -3,13 +3,19 @@
 
    Every value is read as a plain string, checked against a whitelist or a pattern,
    and only then placed in a filter — as a VALUE, never as a key. Nothing from the
-   URL can become an operator, so `?city[$ne]=x` and friends are simply ignored. */
+   URL can become an operator, so `?city[$ne]=x` and friends are simply ignored.
+
+   Filters that depend on the scraper's document layout (v1 or v2) come from shape.ts. */
+
+import { labelFilter, parseVenueKey, venueFilter, whenFilter } from "./shape.ts";
 
 export type SearchParams = Record<string, string | string[] | undefined>;
 
 export const PAGE_SIZE = 50;
 
+/** Sports Social's label, as the scraper keys it (`sourceData.urgency`; v1 `status`). */
 export const STATUSES = ["open", "filling_fast", "few_left", "full", "cancelled", "unknown"] as const;
+/** "When": the lifecycle, plus `removed` (a state in v2). */
 export const LIFECYCLES = ["upcoming", "started", "ended", "removed"] as const;
 
 /** Sort keys offered in the URL → the field sorted on. `fill` is computed per row. */
@@ -22,7 +28,7 @@ export const GAME_SORTS = {
   city: "city",
   venue: "venue.name",
   firstSeen: "firstSeenAt",
-  checked: "lastDetailAt",
+  checked: "pageReadAt", // computed per row: when the game page was last read
 } as const;
 
 export const VENUE_SORTS = {
@@ -56,7 +62,7 @@ export interface GameQuery {
   to?: string;
   status?: (typeof STATUSES)[number];
   lifecycle?: (typeof LIFECYCLES)[number];
-  venue?: number;
+  venue?: string; // "<source>:<id>"
   format?: string;
   minPrice?: number; // rupees
   maxPrice?: number;
@@ -110,7 +116,7 @@ export function parseGameQuery(sp: SearchParams): GameQuery {
     to: to && DAY.test(to) ? to : undefined,
     status: pick(one(sp, "status"), STATUSES),
     lifecycle: pick(one(sp, "lifecycle"), LIFECYCLES),
-    venue: int(one(sp, "venue"), 0, 10_000_000),
+    venue: parseVenueKey(one(sp, "venue", 100)),
     format: one(sp, "format")?.match(/^\d{1,2}v\d{1,2}$/)?.[0],
     minPrice: int(one(sp, "min"), 0, 100_000),
     maxPrice: int(one(sp, "max"), 0, 100_000),
@@ -146,9 +152,9 @@ export function gameFilter(q: Omit<GameQuery, "sort" | "dir" | "page">): Record<
     // localDate is the IST calendar day as YYYY-MM-DD, so string order is date order.
     and.push({ localDate: { ...(q.from && { $gte: q.from }), ...(q.to && { $lte: q.to }) } });
   }
-  if (q.status) and.push({ status: q.status });
-  if (q.lifecycle) and.push({ lifecycle: q.lifecycle });
-  if (q.venue !== undefined) and.push({ "venue.externalId": q.venue });
+  if (q.status) and.push(labelFilter(q.status));
+  if (q.lifecycle) and.push(whenFilter(q.lifecycle));
+  if (q.venue) and.push(venueFilter(q.venue));
   if (q.format) and.push({ format: q.format });
   if (q.minPrice !== undefined || q.maxPrice !== undefined) {
     and.push({

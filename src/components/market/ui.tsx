@@ -52,6 +52,8 @@ const STATUS_BADGES: Record<string, string> = {
   ended: BADGE_GRAY,
   removed: BADGE_RED,
   scheduled: BADGE_GREEN,
+  postponed: BADGE_AMBER,
+  closed: BADGE_GRAY,
   gone: BADGE_RED,
 };
 

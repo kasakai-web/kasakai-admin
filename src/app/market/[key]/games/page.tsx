@@ -5,6 +5,7 @@ import { Badge, Empty, ExportLink, FillBar, Outbound, PageHead, Pager, SortHeade
 import { count, istDateTime, rupees } from "@/lib/market/format";
 import { LIFECYCLES, STATUSES, one, parseGameQuery, withParams, type SearchParams } from "@/lib/market/params";
 import { filterOptions, listGames } from "@/lib/market/queries";
+import { gameView } from "@/lib/market/shape";
 
 const LABEL = "flex flex-col gap-1 font-mono text-[10.5px] uppercase tracking-[0.12em] text-muted";
 
@@ -103,7 +104,7 @@ export default async function MarketGames({
       </FilterForm>
 
       <div className={TABLE_WRAP}>
-        <table className={`${TABLE} min-w-[1400px]!`}>
+        <table className={`${TABLE} min-w-[1500px]!`}>
           <thead>
             <tr>
               {sort("Kickoff (IST)", "kickoff")}
@@ -114,15 +115,18 @@ export default async function MarketGames({
               {sort("Booked", "booked", "Seats booked / seats total, from the game page")}
               {sort("Fill", "fill")}
               {sort("Left", "left")}
-              <th title="Sports Social's own label">Their label</th>
-              <th>When</th>
+              <th title="Can a seat be booked now: seat counts first, then the site's own signals. Closed from kickoff.">Booking</th>
+              <th title="The site's own label, verbatim">Their label</th>
+              <th title="Cancelled, removed or postponed, else upcoming / started / ended">When</th>
               {sort("First seen", "firstSeen")}
               {sort("Page read", "checked", "When the game page was last read")}
               <th>Site</th>
             </tr>
           </thead>
           <tbody>
-            {rows.map((g) => (
+            {rows.map((g) => {
+              const v = gameView(g);
+              return (
               <tr key={String(g._id)}>
                 <td className="whitespace-nowrap">
                   <Link href={`${base}/games/${String(g._id)}`} className="font-mono text-[13px] text-fg hover:text-accent">
@@ -147,15 +151,15 @@ export default async function MarketGames({
                 </td>
                 <td><FillBar ratio={g.fill} /></td>
                 <td className="font-mono text-[13px]">{count(g.capacity?.left)}</td>
-                <td><Badge value={g.status} label={g.statusLabel ?? undefined} /></td>
-                <td>
-                  <Badge value={g.outcome?.finalStatus === "cancelled" || g.status === "cancelled" ? "cancelled" : g.lifecycle} />
-                </td>
+                <td><Badge value={v.booking} /></td>
+                <td><Badge value={v.labelKind ?? (v.label ? "unknown" : undefined)} label={v.label} /></td>
+                <td><Badge value={v.when} /></td>
                 <td className="font-mono text-[12px] whitespace-nowrap text-muted">{istDateTime(g.firstSeenAt)}</td>
-                <td className="font-mono text-[12px] whitespace-nowrap text-muted">{istDateTime(g.lastDetailAt)}</td>
+                <td className="font-mono text-[12px] whitespace-nowrap text-muted">{istDateTime(v.pageReadAt)}</td>
                 <td><Outbound href={g.url}>open ↗</Outbound></td>
               </tr>
-            ))}
+              );
+            })}
           </tbody>
         </table>
         {rows.length === 0 && <Empty>No games match these filters.</Empty>}

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { gameFilter, groupFilter, parseGameQuery, VENUE_SORTS, parseGroupQuery, withParams } from "./params.ts";
+import { GAME_SORTS, gameFilter, groupFilter, parseGameQuery, VENUE_SORTS, parseGroupQuery, withParams } from "./params.ts";
 
 test("an empty query is everything, soonest first, page 1", () => {
   const q = parseGameQuery({});
@@ -13,15 +13,18 @@ test("an empty query is everything, soonest first, page 1", () => {
 test("valid values become filter VALUES", () => {
   const q = parseGameQuery({
     city: "Pune", from: "2026-12-08", to: "2026-12-14", status: "full", lifecycle: "upcoming",
-    venue: "294", format: "6v6", min: "100", max: "200", read: "1", q: "turf",
+    venue: "sportssocial:294", format: "6v6", min: "100", max: "200", read: "1", q: "turf",
   });
   assert.deepEqual(gameFilter(q), {
     $and: [
       { city: "Pune" },
       { localDate: { $gte: "2026-12-08", $lte: "2026-12-14" } },
-      { status: "full" },
-      { lifecycle: "upcoming" },
-      { "venue.externalId": 294 },
+      { $or: [
+        { schemaVersion: 2, "sourceData.urgency": "full" },
+        { schemaVersion: { $ne: 2 }, status: "full" },
+      ] },
+      { lifecycle: "upcoming", state: { $ne: "removed" } },
+      { $or: [{ "venue.key": "sportssocial:294" }, { source: "sportssocial", "venue.externalId": 294 }] },
       { format: "6v6" },
       { "price.currentPaise": { $gte: 10000, $lte: 20000 } },
       { "capacity.total": { $gt: 0 } },
@@ -32,6 +35,26 @@ test("valid values become filter VALUES", () => {
       ] },
     ],
   });
+});
+
+test("removed is a state in v2 and a lifecycle in v1", () => {
+  assert.deepEqual(gameFilter(parseGameQuery({ lifecycle: "removed" })), {
+    $and: [{ $or: [{ state: "removed" }, { lifecycle: "removed" }] }],
+  });
+});
+
+test("a venue id that is not a number can only be a v2 key", () => {
+  assert.deepEqual(gameFilter(parseGameQuery({ venue: "hof:turf-12" })), { $and: [{ "venue.key": "hof:turf-12" }] });
+});
+
+test("venue keys must look like one", () => {
+  for (const venue of ["294", "{$gt:0}", "sportssocial:", ":294", "SportsSocial:294", "a:b:c", "x:$ne", "x: 1"]) {
+    assert.equal(parseGameQuery({ venue }).venue, undefined, venue);
+  }
+});
+
+test("page-read time sorts on the value computed from either layout", () => {
+  assert.equal(GAME_SORTS.checked, "pageReadAt");
 });
 
 test("nothing from the URL can become an operator or a bad value", () => {

@@ -15,7 +15,7 @@ export function GroupTable({
   );
   const gamesLink = (r: GroupRow, extra = "") =>
     by === "venue"
-      ? `${base}/games?venue=${r._id}${extra}`
+      ? `${base}/games?venue=${encodeURIComponent(String(r._id))}${extra}`
       : `${base}/games?city=${encodeURIComponent(String(r._id))}${extra}`;
 
   return (
@@ -41,7 +41,7 @@ export function GroupTable({
             <tr key={String(r._id)}>
               <td className="max-w-[320px] font-semibold text-fg">
                 {by === "venue" ? (
-                  <span title={r.address}>{r.name ?? `Venue ${r._id}`}</span>
+                  <span title={r.address}>{r.name ?? r._id ?? "Unknown venue"}</span>
                 ) : (
                   String(r._id)
                 )}
