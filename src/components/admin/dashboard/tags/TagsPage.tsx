@@ -134,13 +134,6 @@ export function TagsPage() {
 
   return (
     <div>
-      {defs && !defs.live && (
-        <div className={`${WARN_BOX} mb-4`}>
-          Tagging is in <b>dry-run mode</b>: the nightly run counts what it would tag and writes only the run log.
-          Until <span className="font-mono">TAGGING_LIVE=true</span> is set, “Live” counts stay at zero and the
-          “Last run” column is what to check.
-        </div>
-      )}
       {defsRes.error && <div className={`${WARN_BOX} mb-4`}>{defsRes.error}</div>}
 
       <div className={TAB_BAR}>
@@ -206,7 +199,6 @@ export function TagsPage() {
           runs={runs}
           loading={runsRes.loading}
           error={runsRes.error}
-          live={defs?.live}
           canManage={Boolean(defs?.canManage)}
           starting={starting}
           onStart={startRun}

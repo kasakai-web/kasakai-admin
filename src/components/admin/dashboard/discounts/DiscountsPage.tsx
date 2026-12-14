@@ -29,7 +29,7 @@ type TabKey = (typeof TABS)[number]["key"];
 
 type ListResponse = {
   success: boolean;
-  data: { campaigns: Campaign[]; canManage: boolean; enabled: boolean };
+  data: { campaigns: Campaign[]; canManage: boolean };
 };
 
 export function DiscountsPage() {
@@ -45,7 +45,6 @@ export function DiscountsPage() {
   );
   const campaigns = data?.data?.campaigns ?? [];
   const canManage = Boolean(data?.data?.canManage);
-  const enabled = data?.data?.enabled !== false;
 
   const changed = (message: string) => { setMsg(message); refresh(); };
 
@@ -74,7 +73,6 @@ export function DiscountsPage() {
           loading={loading}
           error={error}
           canManage={canManage}
-          enabled={enabled}
           onOpen={(c) => setOpenId(c._id)}
           onCreate={() => setCreating(true)}
           onChanged={changed}

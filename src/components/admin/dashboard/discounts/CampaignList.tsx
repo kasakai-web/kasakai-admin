@@ -9,7 +9,7 @@
 import { useMemo, useState } from "react";
 import { useAdminFetch } from "../shared/useAdminFetch";
 import {
-  adminFetch, rupees, shortDate, BTN, BTN_PRIMARY, ERROR_BOX, WARN_BOX,
+  adminFetch, rupees, shortDate, BTN, BTN_PRIMARY, ERROR_BOX,
   Campaign, DisplayState, STATE_TONE, TYPE_LABEL,
 } from "./shared";
 
@@ -52,13 +52,12 @@ function scopeText(c: Campaign): string {
 }
 
 export function CampaignList({
-  campaigns, loading, error, canManage, enabled, onOpen, onCreate, onChanged,
+  campaigns, loading, error, canManage, onOpen, onCreate, onChanged,
 }: {
   campaigns: Campaign[];
   loading: boolean;
   error: string;
   canManage: boolean;
-  enabled: boolean;
   onOpen: (c: Campaign) => void;
   onCreate: () => void;
   onChanged: (message: string) => void;
@@ -97,13 +96,6 @@ export function CampaignList({
 
   return (
     <div>
-      {!enabled && (
-        <div className={`${WARN_BOX} mb-4`}>
-          Discounts are switched off for the whole platform (<code>DISCOUNTS_ENABLED=false</code> on the server).
-          Campaigns can be prepared, but none will apply until it is switched back on.
-        </div>
-      )}
-
       <div className="mb-4 flex flex-wrap items-center gap-[10px]">
         <input
           className="min-w-[240px] flex-1 border border-border-2 bg-surface px-3 py-2 font-mono text-[13px] text-fg"

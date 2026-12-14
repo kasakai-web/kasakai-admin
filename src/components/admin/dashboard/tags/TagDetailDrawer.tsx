@@ -161,12 +161,6 @@ export function TagDetailDrawer({ entityType, tagKey, row, defs, layerOpen, onCl
             ) : !p || p.sample.length === 0 ? (
               <div className="border border-border px-4 py-3 text-[13px] text-muted">
                 Nobody holds it right now.
-                {defs?.live === false && (
-                  <>
-                    {" "}Tagging is in dry-run mode, so nothing has been written yet
-                    {row?.lastRun ? `. The last run would have tagged ${n(row.lastRun)}.` : "."}
-                  </>
-                )}
               </div>
             ) : (
               <>

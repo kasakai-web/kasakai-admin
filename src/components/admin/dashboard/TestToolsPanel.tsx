@@ -43,7 +43,6 @@ type Settings = {
 type Status = {
   enabled: boolean;
   database?: string | null;
-  flags: { name: string; on: boolean }[];
   settings: Settings;
   tickChoices: number[];
   testAccounts: number;
@@ -132,7 +131,6 @@ export function TestToolsPanel() {
     } finally { setBusy(null); }
   };
 
-  const offFlags = status.flags.filter((f) => !f.on);
   const dirty = JSON.stringify(draft) !== JSON.stringify(status.settings);
 
   return (
@@ -158,7 +156,7 @@ export function TestToolsPanel() {
 
       {err && <div className={`${FORM_ERROR} mt-[10px]`}>{err}</div>}
 
-      <div className="mt-3 grid grid-cols-3 gap-px border border-border bg-border max-[900px]:grid-cols-1">
+      <div className="mt-3 grid grid-cols-2 gap-px border border-border bg-border max-[900px]:grid-cols-1">
         <div className="bg-surface px-3 py-[10px]">
           <div className="mb-[4px] font-mono text-[10px] uppercase tracking-[0.14em] text-muted">Test players</div>
           <div className="font-mono text-[18px] text-fg">{status.testAccounts} / {status.testAccountTarget}</div>
@@ -169,27 +167,8 @@ export function TestToolsPanel() {
           <div className="font-mono text-[18px] text-fg">{status.settings.tickSeconds}s</div>
           <div className="text-[11px] text-muted">production: 60s</div>
         </div>
-        <div className="bg-surface px-3 py-[10px]">
-          <div className="mb-[4px] font-mono text-[10px] uppercase tracking-[0.14em] text-muted">Server switches</div>
-          <div className="flex flex-wrap gap-[6px]">
-            {status.flags.map((f) => (
-              <span
-                key={f.name}
-                className={`rounded px-[6px] py-[1px] font-mono text-[10px] ${f.on ? "bg-[rgba(34,197,94,0.12)] text-success" : "bg-[rgba(239,68,68,0.12)] text-danger"}`}
-              >
-                {f.on ? "✓" : "✗"} {f.name}
-              </span>
-            ))}
-          </div>
-        </div>
       </div>
 
-      {offFlags.length > 0 && (
-        <div className="mt-2 text-[12px] text-danger">
-          {offFlags.map((f) => f.name).join(", ")} {offFlags.length === 1 ? "is" : "are"} off on this server — those
-          steps only log DRY-RUN lines, so testing them does nothing. Set them to true in the Azure test app&apos;s settings.
-        </div>
-      )}
       {msg && <div className="mt-2 text-[12px] text-success">{msg}</div>}
 
       {expanded && (

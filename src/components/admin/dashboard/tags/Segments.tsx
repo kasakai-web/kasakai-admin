@@ -354,7 +354,7 @@ export function Segments({ defs, seenKeys, seed, onOpenEntity }: {
           {result.truncated && <div className={`${WARN_BOX} mb-3`}>Very large segment — lists stop at 50,000.</div>}
           {result.sample.length === 0 ? (
             <div className="text-[13px] text-muted">
-              Nobody matches.{defs?.live === false ? " Tagging is in dry-run mode, so no tags exist to match yet." : ""}
+              Nobody matches.
             </div>
           ) : (
             <>

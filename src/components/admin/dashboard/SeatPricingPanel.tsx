@@ -14,8 +14,6 @@ import { API_BASE } from "./shared/api";
  * Off stops new early-bird sales on the spot. Seats already sold keep their
  * price, held requests keep their held price, and the lifecycle job re-works the
  * price browse shows on every upcoming laddered game over the next few minutes.
- * The feature also needs SEAT_PRICING_ENABLED=true on the server; without it the
- * switch here can only keep it off, and the panel says so.
  */
 
 const TOPBAR_BTN =
@@ -31,7 +29,6 @@ type Settings = {
   enabled: boolean;
   maxTiers: number;
   minSharePct: number;
-  envEnabled: boolean;
   updatedAt?: string;
 };
 
@@ -104,7 +101,7 @@ export function SeatPricingPanel() {
   const patch = (p: Partial<Settings>) => setDraft((d) => (d ? { ...d, ...p } : d));
   const dirty = !!config && !!draft
     && (Number(config.maxTiers) !== Number(draft.maxTiers) || Number(config.minSharePct) !== Number(draft.minSharePct));
-  const live = !!config?.enabled && !!config?.envEnabled;
+  const live = !!config?.enabled;
 
   return (
     <div className="mb-4 rounded-xl border border-border-2 bg-surface p-4">
@@ -144,11 +141,6 @@ export function SeatPricingPanel() {
 
       {err && <div className={`${FORM_ERROR} mt-[10px]`}>{err}</div>}
       {loading && <div className="mt-3 text-[12px] text-muted">Loading…</div>}
-      {config && !config.envEnabled && (
-        <div className="mt-3 rounded-md border border-[rgba(245,158,11,0.3)] bg-[rgba(245,158,11,0.08)] px-[14px] py-[10px] text-[12.5px] text-warning">
-          The server flag SEAT_PRICING_ENABLED is not on, so early-bird stays off whatever this switch says.
-        </div>
-      )}
 
       {!expanded && config && (
         <div className="mt-3 flex flex-wrap gap-2">

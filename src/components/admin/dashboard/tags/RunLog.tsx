@@ -7,8 +7,7 @@
 
    "Dry run now" counts what tonight's run would do and writes only this log —
    the way to sanity-check a change without waiting for 03:00. "Live run now"
-   does what tonight's run does, writes included; it is offered only while
-   tagging is live, and the server refuses it otherwise. */
+   does what tonight's run does, writes included. */
 
 import { Fragment, useState } from "react";
 import {
@@ -111,11 +110,10 @@ function RunDetail({ run }: { run: TagRun }) {
   );
 }
 
-export function RunLog({ runs, loading, error, live, canManage, starting, onStart }: {
+export function RunLog({ runs, loading, error, canManage, starting, onStart }: {
   runs: TagRun[];
   loading: boolean;
   error: string;
-  live: boolean | undefined;
   canManage: boolean;
   starting: boolean;
   onStart: (live: boolean) => void;
@@ -133,9 +131,7 @@ export function RunLog({ runs, loading, error, live, canManage, starting, onStar
       <div className={`${CARD} mb-5 flex flex-wrap items-center justify-between gap-3`}>
         <div className="text-[13px] text-body">
           The nightly run starts after 03:00 IST.{" "}
-          {live
-            ? "Tagging is LIVE — scheduled runs write tags."
-            : "Tagging is in dry-run mode (TAGGING_LIVE is off) — every run only counts what it would do."}
+          Scheduled runs write tags.
           <div className="mt-1 text-[12px] text-muted">
             Each tag is shown as <span className="text-success">+added</span> <span>=kept</span> <span className="text-danger">−expired</span>.
           </div>
@@ -148,11 +144,9 @@ export function RunLog({ runs, loading, error, live, canManage, starting, onStar
               <button type="button" className={BTN} disabled={starting} onClick={() => onStart(false)}>
                 {starting ? "Starting…" : "Dry run now"}
               </button>
-              {live && (
-                <button type="button" className={`${BTN} ${BTN_PRIMARY}`} disabled={starting} onClick={startLive}>
-                  Live run now
-                </button>
-              )}
+              <button type="button" className={`${BTN} ${BTN_PRIMARY}`} disabled={starting} onClick={startLive}>
+                Live run now
+              </button>
             </div>
           )
         )}
