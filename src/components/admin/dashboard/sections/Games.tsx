@@ -14,8 +14,10 @@ import { Pagination } from "../shared/Pagination";
 import { formatCurrency, formatDateTime, formatStatusLabel, badgeClassForStatus } from "../shared/format";
 import { Head } from "../shared/components";
 import { PlayerInvitePanel } from "../PlayerInvitePanel";
+import { FeedRecommendationsPanel } from "../FeedRecommendationsPanel";
 import { SosAutoPanel } from "../SosAutoPanel";
 import { SeatPricingPanel } from "../SeatPricingPanel";
+import { TestToolsPanel } from "../TestToolsPanel";
 import { GameDetailModal } from "../shared/GameDetailModal";
 import { LadderBookingsModal } from "../LadderBookingsModal";
 
@@ -98,7 +100,10 @@ export function Games() {
   return (
     <>
       <Head title="Games & Events" sub={loading ? "Loading…" : `${grandTotal} games across all organisers`} />
+      {/* Test server only — renders nothing on production (Test_Speedups_Plan.md). */}
+      <TestToolsPanel />
       <PlayerInvitePanel />
+      <FeedRecommendationsPanel />
       <SosAutoPanel />
       <SeatPricingPanel />
       <div className={TOOLBAR}>

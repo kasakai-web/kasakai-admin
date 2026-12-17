@@ -42,7 +42,6 @@ export function EntityTagPanel({ entityType, entityId, bare = false }: Props) {
   });
   const defs = useAdminFetch<{ data: Definitions }>("/admin/tags/definitions", { cache: true });
   const canManage = Boolean(defs.data?.data?.canManage);
-  const liveMode = defs.data?.data?.live;
 
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [showHistory, setShowHistory] = useState(false);
@@ -97,7 +96,6 @@ export function EntityTagPanel({ entityType, entityId, bare = false }: Props) {
       {!tags.loading && !tags.error && live.length === 0 && (
         <div className="border border-border bg-surface px-4 py-3 text-[13px] text-muted">
           No tags on this {ENTITY_ONE[entityType]}.
-          {liveMode === false && " Tagging is still in dry-run mode, so no rule tags have been written yet."}
         </div>
       )}
 

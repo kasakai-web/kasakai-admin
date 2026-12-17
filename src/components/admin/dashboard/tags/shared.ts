@@ -73,7 +73,6 @@ export type Thresholds = {
 
 export type Definitions = {
   canManage: boolean;
-  live: boolean;
   defsVersion: string;
   namespaces: string[];
   namespaceLabels?: Record<string, string>;

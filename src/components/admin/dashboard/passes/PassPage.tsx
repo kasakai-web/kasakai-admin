@@ -23,8 +23,6 @@ type PassType =
   | "half_month_1"
   | "half_month_2";
 
-const MONTH_REQUIRED: PassType[] = ["full_month", "half_month_1", "half_month_2"];
-
 type PlayerPassRow = {
   id: string;
   name: string;
@@ -40,14 +38,6 @@ type PlayerPassRow = {
   passMonthYear?: string | null;
 };
 
-type PendingConfirm = {
-  playerId: string;
-  playerName: string;
-  passType: PassType;
-  passStart: string;
-  passExpiry: string;
-  passMonthYear: string;
-} | null;
 
 type HistoryEntry = {
   type: string;
@@ -84,21 +74,6 @@ const PASS_OPTIONS: { value: PassType; label: string }[] = [
   { value: "half_month_2",  label: "Half Month (16–31)" },
 ];
 
-const PASS_COLORS: Record<PassType, string> = {
-  none:          "rgba(255,255,255,0.08)",
-  weekday:       "rgba(96,165,250,0.18)",
-  weekend:       "rgba(251,146,60,0.18)",
-  day:           "rgba(250,204,21,0.18)",
-  night:         "rgba(167,139,250,0.18)",
-  weekday_day:   "rgba(96,165,250,0.12)",
-  weekday_night: "rgba(167,139,250,0.12)",
-  weekend_day:   "rgba(250,204,21,0.12)",
-  weekend_night: "rgba(251,146,60,0.12)",
-  full_month:    "rgba(52,211,153,0.18)",
-  half_month_1:  "rgba(52,211,153,0.12)",
-  half_month_2:  "rgba(52,211,153,0.10)",
-};
-
 const PASS_TEXT: Record<PassType, string> = {
   none:          "#666",
   weekday:       "#60a5fa",
@@ -114,46 +89,9 @@ const PASS_TEXT: Record<PassType, string> = {
   half_month_2:  "#34d399",
 };
 
-const PASS_LABEL: Record<PassType, string> = {
-  none:          "None",
-  weekday:       "Weekday",
-  weekend:       "Weekend",
-  day:           "Day",
-  night:         "Night",
-  weekday_day:   "Weekday + Day",
-  weekday_night: "Weekday + Night",
-  weekend_day:   "Weekend + Day",
-  weekend_night: "Weekend + Night",
-  full_month:    "Full Month",
-  half_month_1:  "Half Month (1–15)",
-  half_month_2:  "Half Month (16–31)",
-};
-
 function fmtDate(iso: string | null | undefined) {
   if (!iso) return "—";
   return new Date(iso).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
-}
-
-// Mirror of backend passUtils.computeMonthPassDates — derives the start/expiry
-// window for a month-based pass from its "YYYY-MM" value so the admin can preview
-// the exact dates that the server will assign. Returned as "YYYY-MM-DD" strings.
-//   full_month   → 1st  … last day of month
-//   half_month_1 → 1st  … 15th
-//   half_month_2 → 16th … last day of month
-function computeMonthPassDates(passType: PassType, passMonthYear: string): { startDate: string; expiryDate: string } | null {
-  if (!MONTH_REQUIRED.includes(passType) || !/^\d{4}-\d{2}$/.test(passMonthYear)) return null;
-  const [year, month] = passMonthYear.split("-").map(Number); // month is 1-12
-  // Day 0 of the next month = last day of this month (timezone-independent).
-  const lastDay = new Date(year, month, 0).getDate();
-  let startDay: number, endDay: number;
-  if (passType === "full_month")        { startDay = 1;  endDay = lastDay; }
-  else if (passType === "half_month_1") { startDay = 1;  endDay = 15; }
-  else                                  { startDay = 16; endDay = lastDay; } // half_month_2
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return {
-    startDate:  `${year}-${pad(month)}-${pad(startDay)}`,
-    expiryDate: `${year}-${pad(month)}-${pad(endDay)}`,
-  };
 }
 
 // ── Component ─────────────────────────────────────────────────────────────────
@@ -178,15 +116,6 @@ export function PassPage() {
     const t = setTimeout(() => setDebouncedSearch(search), 300);
     return () => clearTimeout(t);
   }, [search]);
-
-  // saving state per player
-  const [savingMap, setSavingMap] = useState<Record<string, string | null>>({});
-
-  // Local draft state (fields being edited, not yet confirmed)
-  const [localPass, setLocalPass] = useState<Record<string, { passType: PassType; passStart: string; passExpiry: string; passMonthYear: string }>>({});
-
-  // Confirmation popup
-  const [pendingConfirm, setPendingConfirm] = useState<PendingConfirm>(null);
 
   // History modal
   const [historyModal, setHistoryModal] = useState<HistoryModal>(null);
@@ -239,48 +168,6 @@ export function PassPage() {
 
   // ── API calls ──────────────────────────────────────────────────────────────
 
-  const savePass = async (playerId: string, passType: PassType, passStart: string, passExpiry: string, passMonthYear: string) => {
-    setSavingMap((prev) => ({ ...prev, [playerId]: "saving" }));
-    try {
-      const token = getAdminToken();
-      // Month passes derive start/expiry server-side from the month; dated passes
-      // send the (optional) start and expiry; "none" clears everything.
-      const body: Record<string, string | null> = { passType };
-      if (MONTH_REQUIRED.includes(passType)) {
-        body.passMonthYear = passMonthYear || null;
-      } else if (passType !== "none") {
-        body.startDate  = passStart  || null;
-        body.expiryDate = passExpiry || null;
-      }
-      const res = await fetch(`${API_BASE}/admin/players/${playerId}/pass`, {
-        method: "PATCH",
-        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      const data = await res.json();
-      if (!data.success) throw new Error(data.message || "Failed to save");
-      setSavingMap((prev) => ({ ...prev, [playerId]: null }));
-      // Commit local draft into the canonical player list. For month passes we
-      // derive the dates client-side so the card reflects them without a refetch.
-      const derived = MONTH_REQUIRED.includes(passType) ? computeMonthPassDates(passType, passMonthYear) : null;
-      const committedStart  = passType === "none" ? null : derived ? derived.startDate  : (passStart  || null);
-      const committedExpiry = passType === "none" ? null : derived ? derived.expiryDate : (passExpiry || null);
-      const committedMonth  = MONTH_REQUIRED.includes(passType) ? (passMonthYear || null) : null;
-      setPlayers((prev) =>
-        prev.map((p) =>
-          p.id === playerId
-            ? { ...p, passType, passStart: committedStart, passExpiry: committedExpiry, passMonthYear: committedMonth }
-            : p
-        )
-      );
-      // Clear draft so UI reflects saved state
-      setLocalPass((prev) => { const next = { ...prev }; delete next[playerId]; return next; });
-    } catch {
-      setSavingMap((prev) => ({ ...prev, [playerId]: "error" }));
-      setTimeout(() => setSavingMap((prev) => ({ ...prev, [playerId]: null })), 3000);
-    }
-  };
-
   const openHistory = async (playerId: string, playerName: string) => {
     setHistoryModal({ playerId, playerName, loading: true, current: null, history: [], error: null });
     try {
@@ -296,33 +183,6 @@ export function PassPage() {
     }
   };
 
-  // ── Local state helpers ────────────────────────────────────────────────────
-
-  const getLocal = (p: PlayerPassRow) => ({
-    passType:      (localPass[p.id]?.passType      ?? p.passType)      as PassType,
-    passStart:      localPass[p.id]?.passStart     ?? (p.passStart     ? p.passStart.split("T")[0]   : ""),
-    passExpiry:     localPass[p.id]?.passExpiry    ?? (p.passExpiry    ? p.passExpiry.split("T")[0]  : ""),
-    passMonthYear:  localPass[p.id]?.passMonthYear ?? (p.passMonthYear || ""),
-  });
-
-  const setLocal = (playerId: string, patch: Partial<{ passType: PassType; passStart: string; passExpiry: string; passMonthYear: string }>, current: ReturnType<typeof getLocal>) => {
-    setLocalPass((prev) => ({ ...prev, [playerId]: { ...current, ...patch } }));
-  };
-
-  // Confirm button is enabled when: removing a pass (none); a month pass with a
-  // month picked (start/expiry are derived server-side); or a dated pass with an
-  // expiry filled in (start date is optional).
-  const canConfirm = (passType: PassType, passExpiry: string, passMonthYear: string) =>
-    passType === "none" ||
-    (MONTH_REQUIRED.includes(passType) ? passMonthYear !== "" : passExpiry !== "");
-
-  // True only when local draft differs from what's saved on the server
-  const hasUnsavedChanges = (p: PlayerPassRow, passType: PassType, passStart: string, passExpiry: string, passMonthYear: string) =>
-    passType     !== p.passType ||
-    passStart    !== (p.passStart     ? p.passStart.split("T")[0]  : "") ||
-    passExpiry   !== (p.passExpiry    ? p.passExpiry.split("T")[0] : "") ||
-    passMonthYear !== (p.passMonthYear ?? "");
-
   // The server returns the already-searched, already-filtered page.
   const filtered = players;
 
@@ -330,97 +190,6 @@ export function PassPage() {
 
   return (
     <div style={{ padding: "0 0 40px", width: "100%", maxWidth: "100%", minWidth: 0 }}>
-
-      {/* ── Confirmation Modal ──────────────────────────────────────────── */}
-      {pendingConfirm && (
-        <div
-          onClick={() => setPendingConfirm(null)}
-          style={{ position: "fixed", inset: 0, zIndex: 1000, background: "rgba(0,0,0,0.75)", display: "flex", alignItems: "center", justifyContent: "center" }}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            style={{ background: "#111", border: "1px solid #222", borderRadius: 14, padding: "28px 32px", width: "min(420px, 92vw)", maxHeight: "90vh", overflowY: "auto", boxShadow: "0 24px 64px rgba(0,0,0,0.7)" }}
-          >
-            <div style={{ fontSize: 18, fontWeight: 800, color: pendingConfirm.passType === "none" ? "#f87171" : "#fff", marginBottom: 4 }}>
-              {pendingConfirm.passType === "none" ? "Remove Pass" : "Confirm Pass Assignment"}
-            </div>
-            <div style={{ fontSize: 12, color: "#555", marginBottom: 22 }}>
-              {pendingConfirm.passType === "none"
-                ? "This will deactivate all passes for this player."
-                : "Review the details below and confirm to save."}
-            </div>
-
-            {/* Player */}
-            <div style={{ marginBottom: 12, padding: "12px 16px", background: "rgba(255,255,255,0.03)", borderRadius: 8, border: "1px solid #1a1a1a" }}>
-              <div style={{ fontSize: 10, color: "#555", textTransform: "uppercase", letterSpacing: "0.1em", marginBottom: 4 }}>Player</div>
-              <div style={{ fontSize: 14, fontWeight: 700, color: "#e0e0e0" }}>{pendingConfirm.playerName}</div>
-            </div>
-
-            {/* Pass */}
-            {pendingConfirm.passType === "none" ? (
-              <div style={{ marginBottom: 24, padding: "12px 16px", background: "rgba(248,113,113,0.07)", borderRadius: 8, border: "1px solid rgba(248,113,113,0.25)" }}>
-                <div style={{ fontSize: 10, color: "#555", textTransform: "uppercase", letterSpacing: "0.1em", marginBottom: 6 }}>Action</div>
-                <div style={{ fontSize: 14, fontWeight: 800, color: "#f87171" }}>All passes will be deactivated for this player.</div>
-              </div>
-            ) : (
-              <>
-                <div style={{ marginBottom: 12, padding: "12px 16px", background: PASS_COLORS[pendingConfirm.passType], borderRadius: 8, border: `1px solid ${PASS_TEXT[pendingConfirm.passType]}33` }}>
-                  <div style={{ fontSize: 10, color: "#555", textTransform: "uppercase", letterSpacing: "0.1em", marginBottom: 6 }}>Pass Type</div>
-                  <div style={{ fontSize: 15, fontWeight: 800, color: PASS_TEXT[pendingConfirm.passType] }}>
-                    {PASS_LABEL[pendingConfirm.passType]}
-                  </div>
-                </div>
-
-                {/* Details row — month passes show the auto-derived window. */}
-                {(() => {
-                  const isMonth = MONTH_REQUIRED.includes(pendingConfirm.passType);
-                  const derived = isMonth ? computeMonthPassDates(pendingConfirm.passType, pendingConfirm.passMonthYear) : null;
-                  const startStr  = isMonth ? (derived?.startDate  ?? "") : pendingConfirm.passStart;
-                  const expiryStr = isMonth ? (derived?.expiryDate ?? "") : pendingConfirm.passExpiry;
-                  const Cell = ({ label, value }: { label: string; value: string }) => (
-                    <div style={{ flex: 1, minWidth: 110, padding: "10px 14px", background: "rgba(255,255,255,0.03)", borderRadius: 8, border: "1px solid #1a1a1a" }}>
-                      <div style={{ fontSize: 10, color: "#555", textTransform: "uppercase", letterSpacing: "0.1em", marginBottom: 4 }}>{label}</div>
-                      <div style={{ fontSize: 13, fontWeight: 700, color: "#ccc" }}>{value}</div>
-                    </div>
-                  );
-                  return (
-                    <div style={{ display: "flex", gap: 10, marginBottom: 24, flexWrap: "wrap" }}>
-                      {isMonth && pendingConfirm.passMonthYear && <Cell label="Month" value={pendingConfirm.passMonthYear} />}
-                      {startStr && <Cell label="Starts" value={fmtDate(startStr)} />}
-                      <Cell label="Expires" value={expiryStr ? fmtDate(expiryStr) : "No expiry"} />
-                    </div>
-                  );
-                })()}
-              </>
-            )}
-
-            {/* Buttons */}
-            <div style={{ display: "flex", gap: 10 }}>
-              <button
-                onClick={() => setPendingConfirm(null)}
-                style={{ flex: 1, padding: "10px 0", borderRadius: 8, background: "rgba(255,255,255,0.05)", border: "1px solid #222", color: "#888", fontSize: 13, fontWeight: 700, cursor: "pointer" }}
-              >
-                Cancel
-              </button>
-              <button
-                onClick={() => {
-                  const { playerId, passType, passStart, passExpiry, passMonthYear } = pendingConfirm;
-                  setPendingConfirm(null);
-                  savePass(playerId, passType, passStart, passExpiry, passMonthYear);
-                }}
-                style={{
-                  flex: 1, padding: "10px 0", borderRadius: 8, fontSize: 13, fontWeight: 800, cursor: "pointer",
-                  background: pendingConfirm.passType === "none" ? "rgba(248,113,113,0.12)" : "rgba(200,255,62,0.12)",
-                  border: pendingConfirm.passType === "none" ? "1px solid rgba(248,113,113,0.4)" : "1px solid #c8ff3e55",
-                  color: pendingConfirm.passType === "none" ? "#f87171" : "#c8ff3e",
-                }}
-              >
-                {pendingConfirm.passType === "none" ? "Remove Pass" : "Confirm"}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* ── History Modal ───────────────────────────────────────────────── */}
       {historyModal && (
@@ -537,7 +306,8 @@ export function PassPage() {
           Pass Management
         </h1>
         <p style={{ margin: "6px 0 0", fontSize: 13, color: "#666" }}>
-          Assign passes to players. Pass-eligible games show as free for the player.
+          Read-only. v1 passes are no longer granted: grant from the Catalogue instead. Every v1 pass a
+          player holds has a matching pass under Issued passes, and that is the one bookings use.
         </p>
       </div>
 
@@ -593,15 +363,10 @@ export function PassPage() {
           gap: 14,
         }}>
           {filtered.map((p) => {
-            const local = getLocal(p);
-            const { passType, passStart, passExpiry, passMonthYear } = local;
-            const saving = savingMap[p.id];
-            const needsMonth = MONTH_REQUIRED.includes(passType);
             const hasSavedPass = p.passType !== "none";
             const isExpired = hasSavedPass && !!p.passExpiry && new Date(p.passExpiry) < new Date();
             // A pass whose start date is still in the future is assigned but not yet active.
             const isUpcoming = hasSavedPass && !!p.passStart && new Date(p.passStart) > new Date();
-            const ready = hasUnsavedChanges(p, passType, passStart, passExpiry, passMonthYear) && canConfirm(passType, passExpiry, passMonthYear);
 
             return (
               <div
@@ -629,20 +394,16 @@ export function PassPage() {
 
                   <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
                     {/* Status badge */}
-                    {saving === "saving" && <span style={{ fontSize: 10, fontWeight: 700, color: "#888" }}>Saving…</span>}
-                    {saving === "error" && (
-                      <span style={{ fontSize: 10, fontWeight: 700, color: "#f87171", background: "rgba(248,113,113,0.1)", borderRadius: 20, padding: "3px 8px" }}>Error</span>
-                    )}
-                    {!saving && isExpired && (
+                    {isExpired && (
                       <span style={{ fontSize: 10, fontWeight: 800, color: "#fb923c", background: "rgba(251,146,60,0.1)", border: "1px solid rgba(251,146,60,0.25)", borderRadius: 20, padding: "3px 10px", letterSpacing: "0.04em" }}>Expired</span>
                     )}
-                    {!saving && !isExpired && isUpcoming && (
+                    {!isExpired && isUpcoming && (
                       <span style={{ fontSize: 10, fontWeight: 800, color: "#60a5fa", background: "rgba(96,165,250,0.1)", border: "1px solid rgba(96,165,250,0.25)", borderRadius: 20, padding: "3px 10px", letterSpacing: "0.04em" }}>Upcoming</span>
                     )}
-                    {!saving && hasSavedPass && !isExpired && !isUpcoming && (
+                    {hasSavedPass && !isExpired && !isUpcoming && (
                       <span style={{ fontSize: 10, fontWeight: 800, color: "#4ade80", background: "rgba(74,222,128,0.1)", border: "1px solid rgba(74,222,128,0.2)", borderRadius: 20, padding: "3px 10px", letterSpacing: "0.04em" }}>Approved</span>
                     )}
-                    {!saving && !hasSavedPass && (
+                    {!hasSavedPass && (
                       <span style={{ fontSize: 10, color: "#444", fontWeight: 700, background: "rgba(255,255,255,0.03)", border: "1px solid #222", borderRadius: 20, padding: "3px 10px" }}>No Pass</span>
                     )}
 
@@ -678,118 +439,20 @@ export function PassPage() {
                   ))}
                 </div>
 
-                {/* ── Pass controls ── */}
-                <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                  {/* Pass type */}
-                  <div>
-                    <label style={{ fontSize: 10, color: "#555", textTransform: "uppercase", letterSpacing: "0.08em", display: "block", marginBottom: 4 }}>Pass Type</label>
-                    <select
-                      value={passType}
-                      onChange={(e) => setLocal(p.id, { passType: e.target.value as PassType, passMonthYear: "" }, local)}
-                      style={{
-                        background: PASS_COLORS[passType],
-                        border: `1px solid ${passType !== "none" ? PASS_TEXT[passType] + "55" : "#222"}`,
-                        borderRadius: 6, padding: "8px 10px",
-                        color: PASS_TEXT[passType], fontSize: 13, fontWeight: 600,
-                        cursor: "pointer", outline: "none", width: "100%",
-                      }}
-                    >
-                      {PASS_OPTIONS.map((o) => (
-                        <option key={o.value} value={o.value} style={{ background: "#111", color: "#ccc" }}>{o.label}</option>
-                      ))}
-                    </select>
-                  </div>
-
-                  {/* Validity window — month passes pick a month (start/expiry are
-                      auto-derived); dated passes set an optional start + expiry. */}
-                  {needsMonth ? (
-                    <div>
-                      <label style={{ fontSize: 10, color: "#555", textTransform: "uppercase", letterSpacing: "0.08em", display: "block", marginBottom: 4 }}>Month</label>
-                      <input
-                        type="month"
-                        value={passMonthYear}
-                        min={new Date().toISOString().slice(0, 7)}
-                        onChange={(e) => setLocal(p.id, { passMonthYear: e.target.value }, local)}
-                        style={{
-                          background: "#0a0a0a",
-                          border: `1px solid ${PASS_TEXT[passType] + "55"}`,
-                          borderRadius: 6, padding: "8px 10px",
-                          color: "#ccc",
-                          fontSize: 12, outline: "none", width: "100%", boxSizing: "border-box" as const,
-                          cursor: "pointer", colorScheme: "dark" as const,
-                        }}
-                        title="Select the month for this pass — start & expiry are set automatically"
-                      />
-                      {(() => {
-                        const d = passMonthYear ? computeMonthPassDates(passType, passMonthYear) : null;
-                        return (
-                          <div style={{ fontSize: 10, color: d ? "#777" : "#555", marginTop: 6, lineHeight: 1.4 }}>
-                            {d
-                              ? <>Auto-validity: <span style={{ color: "#aaa" }}>{fmtDate(d.startDate)} – {fmtDate(d.expiryDate)}</span></>
-                              : "Start & expiry are set automatically from the month."}
-                          </div>
-                        );
-                      })()}
-                    </div>
-                  ) : passType !== "none" ? (
-                    <div style={{ display: "flex", gap: 8 }}>
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <label style={{ fontSize: 10, color: "#555", textTransform: "uppercase", letterSpacing: "0.08em", display: "block", marginBottom: 4 }}>
-                          Start <span style={{ color: "#444", textTransform: "none", letterSpacing: 0 }}>(optional)</span>
-                        </label>
-                        <input
-                          type="date"
-                          value={passStart}
-                          min={new Date().toISOString().split("T")[0]}
-                          max={passExpiry || undefined}
-                          onChange={(e) => setLocal(p.id, { passStart: e.target.value }, local)}
-                          style={{
-                            background: "#0a0a0a",
-                            border: "1px solid #222", borderRadius: 6,
-                            padding: "8px 10px", color: "#ccc",
-                            fontSize: 12, outline: "none", width: "100%", boxSizing: "border-box" as const,
-                            cursor: "pointer", colorScheme: "dark" as const,
-                          }}
-                          title="Optional — pass only covers games on/after this date. Leave blank to cover from the beginning."
-                        />
-                      </div>
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <label style={{ fontSize: 10, color: "#555", textTransform: "uppercase", letterSpacing: "0.08em", display: "block", marginBottom: 4 }}>Expiry</label>
-                        <input
-                          type="date"
-                          value={passExpiry}
-                          min={passStart || new Date().toISOString().split("T")[0]}
-                          onChange={(e) => setLocal(p.id, { passExpiry: e.target.value }, local)}
-                          style={{
-                            background: "#0a0a0a",
-                            border: "1px solid #222", borderRadius: 6,
-                            padding: "8px 10px", color: "#ccc",
-                            fontSize: 12, outline: "none", width: "100%", boxSizing: "border-box" as const,
-                            cursor: "pointer", colorScheme: "dark" as const,
-                          }}
-                          title="Required to enable Confirm"
-                        />
-                      </div>
-                    </div>
-                  ) : null}
+                {/* ── The v1 pass, read-only: v1 passes are no longer granted ── */}
+                <div style={{ fontSize: 12, color: "#999", lineHeight: 1.5 }}>
+                  {hasSavedPass ? (
+                    <>
+                      <span style={{ color: PASS_TEXT[p.passType], fontWeight: 700 }}>
+                        {PASS_OPTIONS.find((o) => o.value === p.passType)?.label || p.passType}
+                      </span>
+                      {" · "}
+                      {p.passStart ? fmtDate(p.passStart) : "from the start"} – {p.passExpiry ? fmtDate(p.passExpiry) : "no expiry"}
+                    </>
+                  ) : (
+                    "No v1 pass."
+                  )}
                 </div>
-
-                {/* ── Confirm button ── */}
-                {ready && saving !== "saving" && (
-                  <button
-                    onClick={() => setPendingConfirm({ playerId: p.id, playerName: p.name, passType, passStart, passExpiry, passMonthYear })}
-                    style={{
-                      padding: "9px 14px", borderRadius: 8, fontSize: 12, fontWeight: 800,
-                      background: passType === "none" ? "rgba(248,113,113,0.1)" : "rgba(200,255,62,0.12)",
-                      border: passType === "none" ? "1px solid rgba(248,113,113,0.35)" : "1px solid #c8ff3e55",
-                      color: passType === "none" ? "#f87171" : "#c8ff3e",
-                      cursor: "pointer", width: "100%",
-                      letterSpacing: "0.04em",
-                    }}
-                  >
-                    {passType === "none" ? "Remove Pass" : "Confirm Pass"}
-                  </button>
-                )}
               </div>
             );
           })}

@@ -5,6 +5,7 @@ export const dashboardSections = [
   "users",
   "organisers",
   "hosts",
+  "deleted-accounts",
   "games",
   "payments",
   "checkouts",
@@ -17,6 +18,7 @@ export const dashboardSections = [
   "disputes",
   "communities",
   "venues",
+  "discord",
   "scr-events",
   "scr-guests",
   "scr-finance",
@@ -32,6 +34,7 @@ export const sectionTitles: Record<DashboardSection, string> = {
   users:         "Players",
   organisers:    "Organisers",
   hosts:         "Hosts",
+  "deleted-accounts": "Deleted Accounts",
   games:         "Games & Events",
   payments:      "Payments",
   checkouts:     "Checkouts",
@@ -44,6 +47,7 @@ export const sectionTitles: Record<DashboardSection, string> = {
   disputes:      "Disputes",
   communities:   "Communities",
   venues:        "Venues & Turfs",
+  discord:       "Discord",
   "scr-events":  "Screening Events",
   "scr-guests":  "Guest List",
   "scr-finance": "Streaming Finance",
@@ -57,6 +61,7 @@ export const sectionPaths: Record<DashboardSection, string> = {
   users:         "People / Players",
   organisers:    "People / Organisers",
   hosts:         "People / Hosts",
+  "deleted-accounts": "People / Deleted Accounts",
   games:         "Football / Games",
   payments:      "Football / Payments",
   checkouts:     "Football / Checkouts",
@@ -69,6 +74,7 @@ export const sectionPaths: Record<DashboardSection, string> = {
   disputes:      "Football / Disputes",
   communities:   "Config / Communities",
   venues:        "Config / Venues",
+  discord:       "Config / Discord",
   "scr-events":  "Streaming / Events",
   "scr-guests":  "Streaming / Guest List",
   "scr-finance": "Streaming / Finance",
@@ -85,6 +91,7 @@ export const sectionRoutes: Record<DashboardSection, string> = {
   users:         "/dashboard/users",
   organisers:    "/dashboard/organisers",
   hosts:         "/dashboard/hosts",
+  "deleted-accounts": "/dashboard/deleted-accounts",
   games:         "/dashboard/games",
   payments:      "/dashboard/payments",
   checkouts:     "/dashboard/checkouts",
@@ -97,6 +104,7 @@ export const sectionRoutes: Record<DashboardSection, string> = {
   disputes:      "/dashboard/disputes",
   communities:   "/dashboard/communities",
   venues:        "/dashboard/venues",
+  discord:       "/dashboard/discord",
   "scr-events":  "/dashboard/streaming",
   "scr-guests":  "/dashboard/streaming/guests",
   "scr-finance": "/dashboard/streaming/finance",
@@ -160,6 +168,9 @@ export const sidebarGroups: SidebarGroup[] = [
       // Players an organiser recommended to run their games — the admin is who
       // approves them, so the queue lives here beside the organisers'.
       { section: "hosts",      label: "Hosts", badge: "pending", badgeTone: "red" },
+      // Players who deleted their account in the app. Opens on the refunds
+      // still owed, which were promised within 7 working days.
+      { section: "deleted-accounts", label: "Deleted accounts", badgeTone: "red" },
     ],
   },
   {
@@ -196,6 +207,9 @@ export const sidebarGroups: SidebarGroup[] = [
     items: [
       { section: "communities", label: "Communities" },
       { section: "venues",      label: "Venues / Turfs" },
+      // Organisers' private Discord forums: the off / dry run / live switch,
+      // the server registry, linked organisers and the outbox.
+      { section: "discord",     label: "Discord" },
     ],
   },
 ];

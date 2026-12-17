@@ -187,12 +187,10 @@ export function HowTagsWork({ defs }: { defs: Definitions | null }) {
 
           <Block title="Dry run vs live">
             <div>
-              In a <b>dry run</b>, the nightly run only counts what it would tag and writes nothing else. “Live” stays at 0,
-              so the <b>Last run</b> column is the number to check.
+              The nightly run is live: tags are written and keep their history. An expired tag is kept, never deleted.
             </div>
             <div>
-              Once <span className="font-mono text-[12px]">TAGGING_LIVE=true</span> is set, tags are written and keep their
-              history. An expired tag is kept, never deleted.
+              A <b>dry run</b>, started by hand from the run log, only counts what a run would tag and writes nothing else.
             </div>
           </Block>
 
