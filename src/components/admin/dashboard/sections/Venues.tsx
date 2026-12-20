@@ -35,7 +35,15 @@ type Turf = {
   // Public SEO page content (/venue/<slug> on the player site).
   localitySlug?: string | null; description?: string; openingHours?: string;
   nearestTransit?: string; pitchDimensions?: string; hostNote?: string;
+  // [lng, lat]; [0, 0] until the venue is pinned.
+  location?: { coordinates?: [number, number] };
 };
+
+/** The venue's map pin as it is typed, "lat, lng", or "" when it has none. */
+function pinText(turf?: Turf | null): string {
+  const c = turf?.location?.coordinates;
+  return c && (c[0] !== 0 || c[1] !== 0) ? `${c[1]}, ${c[0]}` : "";
+}
 
 type LocalityOption = { slug: string; name: string; city: string };
 const DESCRIPTION_MAX = 300;
@@ -62,7 +70,7 @@ const EMPTY_TURF_FORM = {
   name: "", shortName: "", surfaceType: "artificial_turf",
   numberOfPitches: 1, pitchSizes: ["medium"],
   hasFloodlights: true, hasChangingRooms: false, hasParking: false, hasRefreshments: false,
-  contactPhone: "", contactName: "", googleMapsUrl: "", parkingNotes: "",
+  contactPhone: "", contactName: "", googleMapsUrl: "", pin: "", parkingNotes: "",
   photos: [] as string[],
   localitySlug: "", description: "", openingHours: "", nearestTransit: "", pitchDimensions: "", hostNote: "",
   "address.line1": "", "address.line2": "", "address.area": "",
@@ -217,7 +225,7 @@ function TurfModal({ initial, onClose, onSaved }: { initial?: Turf | null; onClo
           hasFloodlights: initial.hasFloodlights, hasChangingRooms: initial.hasChangingRooms,
           hasParking: initial.hasParking, hasRefreshments: initial.hasRefreshments,
           contactPhone: initial.contactPhone ?? "", contactName: initial.contactName ?? "",
-          googleMapsUrl: initial.googleMapsUrl ?? "", parkingNotes: initial.parkingNotes ?? "",
+          googleMapsUrl: initial.googleMapsUrl ?? "", pin: pinText(initial), parkingNotes: initial.parkingNotes ?? "",
           photos: initial.photos ?? [],
           localitySlug: initial.localitySlug ?? "", description: initial.description ?? "",
           openingHours: initial.openingHours ?? "", nearestTransit: initial.nearestTransit ?? "",
@@ -314,6 +322,8 @@ function TurfModal({ initial, onClose, onSaved }: { initial?: Turf | null; onClo
       hasChangingRooms: form.hasChangingRooms, hasParking: form.hasParking,
       hasRefreshments: form.hasRefreshments, contactPhone: form.contactPhone || undefined,
       contactName: form.contactName || undefined, googleMapsUrl: form.googleMapsUrl.trim(),
+      // Only a pin the admin typed: an unchanged one would stop the server reading a new link.
+      pin: form.pin.trim() && form.pin.trim() !== pinText(initial) ? form.pin.trim() : undefined,
       parkingNotes: form.parkingNotes || undefined,
       photos: form.photos,
       // Sent even when empty, so clearing a field clears it on the venue page.
@@ -414,6 +424,15 @@ function TurfModal({ initial, onClose, onSaved }: { initial?: Turf | null; onClo
                 aria-invalid={showFieldErrors && mapsUrlMissing}
               />
               {showFieldErrors && mapsUrlMissing && <span className="mt-[6px] block text-[11.5px] text-danger!">Required — players use this to find the venue.</span>}
+            </label>
+            <label className={FORM_LABEL}>
+              Map pin
+              <input className={inp} value={form.pin} onChange={(e) => set("pin", e.target.value)} placeholder="Read from the location URL" />
+              <span className="mt-[6px] block text-[11.5px] text-muted">
+                {form.pin.trim()
+                  ? "Distances in the player app are measured to this point."
+                  : "Leave empty to read it from the location URL. If that link has no pin, copy the venue's Plus Code from Google Maps (like C36R+7H4), or right-click the spot there and copy the numbers."}
+              </span>
             </label>
             <label className={FORM_LABEL}>Parking Notes<input className={inp} value={form.parkingNotes} onChange={(e) => set("parkingNotes", e.target.value)} /></label>
           </div>
@@ -585,7 +604,11 @@ export function Venues() {
                 const busy = actionLoading !== null;
                 return (
                   <tr key={t._id} style={!t.isActive ? { opacity: 0.62 } : undefined}>
-                    <td className="font-medium">{t.name}</td>
+                    <td className="font-medium">
+                      {t.name}
+                      {/* Without one, the player app can only guess how far the venue is. */}
+                      {t.isActive && !pinText(t) && <span className={`${BADGE} ${BADGE_AMBER} ml-2`}>No map pin</span>}
+                    </td>
                     <td>{t.address.area}</td>
                     <td>{t.address.city}</td>
                     {/* The city players actually browse by. A venue showing "—"

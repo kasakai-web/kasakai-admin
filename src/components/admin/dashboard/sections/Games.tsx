@@ -16,6 +16,7 @@ import { Head } from "../shared/components";
 import { PlayerInvitePanel } from "../PlayerInvitePanel";
 import { FeedRecommendationsPanel } from "../FeedRecommendationsPanel";
 import { SosAutoPanel } from "../SosAutoPanel";
+import { AppConfigPanel } from "../AppConfigPanel";
 import { SeatPricingPanel } from "../SeatPricingPanel";
 import { TestToolsPanel } from "../TestToolsPanel";
 import { GameDetailModal } from "../shared/GameDetailModal";
@@ -106,6 +107,7 @@ export function Games() {
       <FeedRecommendationsPanel />
       <SosAutoPanel />
       <SeatPricingPanel />
+      <AppConfigPanel />
       <div className={TOOLBAR}>
         <input className={SEARCH_INPUT} placeholder="Search games, venue, organiser…" value={search} onChange={(e) => { setSearch(e.target.value); resetPage(); }} />
         <select className={FILTER_SELECT} value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); resetPage(); }}>
